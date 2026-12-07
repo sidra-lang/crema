@@ -409,4 +409,41 @@ assert.deepEqual(
   "string exports + step on instance A must stay isolated from instance B"
 );
 
-console.log("  [PASS] crema.js IME, relative URL lookup & multi-instance canvas isolation verified");
+// 13. Persistent delta string table protocol (strCount < 0): reset, steady -1, incremental append & legacy compat
+{
+  function makeTextWord(strIdx, x = 10, y = 20) {
+    const words = new BigInt64Array(5);
+    const i32 = new Int32Array(words.buffer, words.byteOffset, 10);
+    const f64 = new Float64Array(words.buffer, words.byteOffset, 5);
+    i32[0] = 8; // OP_TEXT
+    i32[1] = strIdx;
+    f64[1] = x;
+    f64[2] = y;
+    f64[3] = 14;
+    i32[8] = 5; // weight 500
+    i32[9] = 0x112233ff | 0;
+    return words;
+  }
+
+  // Frame 1: reset=1, delta=2 => code = (2 << 1) | 1 = 5 => strCount = -6
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(1), 5, ["Alpha", "Beta"], -6);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "Beta", "persistent delta reset+2 must resolve index 1 to Beta");
+
+  // Frame 2: reset=0, delta=0 => strCount = -1 (0 strings transferred)
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(0), 5, [], -1);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "Alpha", "steady persistent delta (-1) must resolve index 0 to Alpha");
+
+  // Frame 3: reset=0, delta=1 => code = (1 << 1) | 0 = 2 => strCount = -3 (appends index 2)
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(2), 5, ["Gamma"], -3);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "Gamma", "incremental persistent delta (-3) must append and resolve index 2 to Gamma");
+
+  // Frame 4: legacy strCount >= 0 still works cleanly
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(0), 5, ["LegacyOnly"], 1);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "LegacyOnly", "legacy strCount>=0 must continue to resolve frame-local strings");
+}
+
+console.log("  [PASS] crema.js IME, persistent delta strings, relative URL lookup & multi-instance canvas isolation verified");

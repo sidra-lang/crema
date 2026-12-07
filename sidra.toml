@@ -1,5 +1,5 @@
 name = "crema"
-version = "0.5.0"
+version = "0.6.0"
 src_dir = "src"
 tests = ["tests/spec.sdr"]
 
@@ -22,8 +22,8 @@ web_assets = ["host/web/crema.js"]
 
 [target.native]
 c_sources = ["host/native/crema_macos.m"]
-c_flags = ["-fobjc-arc"]
-link_flags = ["-framework", "Cocoa", "-framework", "QuartzCore", "-pthread"]
+c_flags = ["-fobjc-arc", "-O2"]
+link_flags = ["-framework", "Cocoa", "-framework", "QuartzCore", "-framework", "Metal", "-framework", "CoreText", "-framework", "CoreGraphics", "-pthread"]
 owns_main = true
 boot_symbol = "__sidra_crema_boot"
 exports = [

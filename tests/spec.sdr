@@ -13,14 +13,18 @@ use std.control.fmap
 use sys.io.eprintLn
 use sys.proc.exit
 
+use std.vec.{vecNew, vecLen}
 use crema.gfx.{
     Vec2, vec2, vDist, Rect, rect,
     rgba, colorR, colorG, colorB, colorA, hexColor, lerpColor,
-    fontSans, measureTextWidth, truncateWithEllipsis, wrapTextLines, wrapTextLinesWithWidth, utf8DecodeAt, utf8Trim,
+    fontSans, fontMono, measureTextWidth, cachedMeasureTextWidth, truncateWithEllipsis,
+    measureWrappedParagraph, cachedMeasureWrappedParagraph,
+    wrapTextLines, wrapTextLinesWithWidth, cachedWrapTextLinesWithWidth, utf8DecodeAt, utf8Trim,
     opClearBg, opRect, opPolygon, opText,
     unpackLo32, unpackHi32,
     drawListNew, dlClear, dlWordCount, dlStrCount, dlCmdCount, dlWordAt, dlFloatAt, dlStrAt,
-    drawClearBg, drawRect, drawEllipse, drawPolygon, drawRibbon, drawText, AlignLeft, AlignCenter, absFloat
+    dlEnablePersistStrs, dlTakeDeltaStrs,
+    drawClearBg, drawRect, drawEllipse, drawPolygon, drawPolygonXY, drawRibbon, drawText, AlignLeft, AlignCenter, absFloat
 }
 use crema.ui.{
     themeLight, themeDark,
@@ -28,13 +32,13 @@ use crema.ui.{
     AlignStart, AlignMid, AlignEnd, AlignStretch,
     Element, box, row, wrapRow, col, scrollView, scrollViewSticky, spacer, textAligned, paragraph, button, interactive,
     PlacedHitbox, MkPlacedHitbox, UiHitAction, ActClick, UiFrameCtx, MkUiFrameCtx,
-    measureElement, renderUiRoot, hitTestUi
+    measureElement, renderUiRoot, renderUiRootInto, hitTestUi, hitTestUiVec
 }
 use crema.stage.{
     cameraNew, cameraPan, cameraZoomBy, worldToScreen, screenToWorld,
     EaseLinear, EaseOutQuad, kf, sampleFloatTrack,
     hitStop, visualTimeWithHitStops,
-    solveTwoBoneIk, sampleCatmullRom, buildTaperedPolygon,
+    solveTwoBoneIk, sampleCatmullRom, buildTaperedPolygon, drawCatmullTapered,
     MkBurstConfig, spawnBurst2D, stepParticles2D
 }
 use crema.app.{
@@ -529,6 +533,112 @@ def testIdleTickOptInRuntime(): Result Void String = {
     Ok(())
 }
 
+def testPerfUpgradesAndParity(): Result Void String = {
+    let fnSans = fontSans(14.0, 500);
+    let fnMono = fontMono(13.0, 400);
+
+    // 1. measureWrappedParagraph & cached* exact parity with wrapTextLinesWithWidth
+    let samples = [
+        "",
+        "Hello Crema 0.6.0!",
+        "声明式布局引擎自动计算中英文混排折行与裁剪边界，包含标点。",
+        "Line1\nLine2\n第三行测试，继续折行！\n",
+        "NarrowCheckWWWWWWWWWWWW"
+    ];
+    let cur = cell samples;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
+            Cons(s, r) -> {
+                let (lines, mw) = wrapTextLinesWithWidth(fnSans, 110.0, s);
+                let (mc, mmw) = measureWrappedParagraph(fnSans, 110.0, s);
+                let (cmc, cmmw) = cachedMeasureWrappedParagraph(fnSans, 110.0, s);
+                let (clines, cmw) = cachedWrapTextLinesWithWidth(fnSans, 110.0, s);
+                assertTrue("measureWrappedParagraph lineCount parity", mc == listLen(lines) && cmc == mc)?;
+                assertTrue("measureWrappedParagraph maxLineW parity", absFloat(mmw - mw) < 0.0001 && absFloat(cmmw - mw) < 0.0001)?;
+                assertTrue("cachedWrapTextLinesWithWidth parity", listLen(clines) == listLen(lines) && absFloat(cmw - mw) < 0.0001)?;
+                let w1 = measureTextWidth(fnMono, s);
+                let w2 = cachedMeasureTextWidth(fnMono, s);
+                let w3 = cachedMeasureTextWidth(fnMono, s);
+                assertTrue("cachedMeasureTextWidth parity", absFloat(w1 - w2) < 0.0001 && absFloat(w2 - w3) < 0.0001)?;
+                cur <- r
+            },
+            Nil -> (),
+        }
+    };
+    // NaN/Inf font size bypasses cache cleanly
+    let nanW = cachedMeasureTextWidth(fontSans(0.0 / 0.0, 400), "abc");
+    assertTrue("cachedMeasureTextWidth NaN stays NaN", !(nanW == nanW))?;
+
+    // 2. O(1) dlInternStr dedup & persistent delta string protocol (strCount < 0)
+    let dl = drawListNew();
+    dlEnablePersistStrs(dl, true);
+    drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Alpha");
+    drawText(dl, 0.0, 20.0, fnSans, AlignLeft, 0x111111FF, "Beta");
+    drawText(dl, 0.0, 40.0, fnSans, AlignLeft, 0x111111FF, "Alpha"); // dedup!
+    assertTrue("dlInternStr deduplicates repeated strings", dlStrCount(dl) == 2)?;
+    let (arr1, sc1) = dlTakeDeltaStrs(dl);
+    // Frame 1: reset=1, delta=2 => code = (2<<1)|1 = 5 => sc1 = -6
+    assertTrue("frame 1 persistent delta encodes reset+2 (-6)", sc1 == -6 && arrayGet(arr1, 0) == "Alpha" && arrayGet(arr1, 1) == "Beta")?;
+
+    // Frame 2: same strings => reset=0, delta=0 => sc2 = -1
+    dlClear(dl);
+    drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Beta");
+    drawText(dl, 0.0, 20.0, fnSans, AlignLeft, 0x111111FF, "Alpha");
+    let (_, sc2) = dlTakeDeltaStrs(dl);
+    assertTrue("steady frame persistent delta encodes 0 new strings (-1)", sc2 == -1)?;
+    assertTrue("steady frame string indices remain stable", unpackHi32(dlWordAt(dl, 0)) == 1 && unpackHi32(dlWordAt(dl, 5)) == 0)?;
+
+    // Frame 3: 1 new string => reset=0, delta=1 => code = 2 => sc3 = -3
+    dlClear(dl);
+    drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Gamma");
+    let (arr3, sc3) = dlTakeDeltaStrs(dl);
+    assertTrue("incremental frame persistent delta encodes +1 (-3)", sc3 == -3 && arrayGet(arr3, 0) == "Gamma" && unpackHi32(dlWordAt(dl, 0)) == 2)?;
+
+    // 3. drawPolygonXY & drawCatmullTapered parity
+    let dlPoly = drawListNew();
+    let xs = arrayNew(3, 0.0);
+    let ys = arrayNew(3, 0.0);
+    arraySet(xs, 0, 1.0); arraySet(ys, 0, 2.0);
+    arraySet(xs, 1, 11.0); arraySet(ys, 1, 4.0);
+    arraySet(xs, 2, 6.0); arraySet(ys, 2, 12.0);
+    drawPolygonXY(dlPoly, xs, ys, 3, 0xFF0000FF, 0, 0.0);
+    assertTrue("drawPolygonXY emits 3-vert OP_POLYGON", dlCmdCount(dlPoly) == 1 && unpackLo32(dlWordAt(dlPoly, 0)) == opPolygon() && unpackHi32(dlWordAt(dlPoly, 0)) == 3 && dlFloatAt(dlPoly, 3) == 1.0 && dlFloatAt(dlPoly, 8) == 12.0)?;
+
+    let dlCat = drawListNew();
+    drawCatmullTapered(dlCat, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4, 6.0, 1.0, 0x2563EBFF, 0, 0.0);
+    // 3 segments * 4 + 1 = 13 centerline pts -> 26 tapered polygon vertices
+    assertTrue("drawCatmullTapered emits 26-vert OP_POLYGON", dlCmdCount(dlCat) == 1 && unpackLo32(dlWordAt(dlCat, 0)) == opPolygon() && unpackHi32(dlWordAt(dlCat, 0)) == 26)?;
+
+    // 4. renderUiRootInto + hitTestUiVec parity
+    let th = themeLight();
+    let hits = vecNew();
+    let scrolls = vecNew();
+    let drags = vecNew();
+    let wheels = vecNew();
+    let fctx = MkUiFrameCtx {
+        ufTheme: th,
+        ufViewport: rect(0.0, 0.0, 300.0, 120.0),
+        ufPointer: vec2(0.0, 0.0),
+        ufPointerDown: false,
+        ufHoveredKey: "",
+        ufFocusedInput: "",
+        ufScrolls: mapNew(),
+    };
+    let uiTree: Element RootMsg = col([fillSpace(), pad(10.0)], [
+        button(th, "vec-btn", "ClickMe", Some(TopClicked))
+    ]);
+    let _ = renderUiRootInto(uiTree, fctx, drawListNew(), hits, scrolls, drags, wheels);
+    assertTrue("renderUiRootInto records button hitbox in Vec", vecLen(hits) == 1)?;
+    let hitVecOk = match hitTestUiVec(hits, 30.0, 24.0) {
+        Some(hb) -> hb.phKey == "vec-btn",
+        None -> false,
+    };
+    assertTrue("hitTestUiVec finds button hitbox", hitVecOk)?;
+
+    printLn("  [PASS] v0.6 perf upgrades: wrapped-para parity, cached text, persistent delta strs, drawPolygonXY/Catmull & Vec hit-test");
+    Ok(())
+}
+
 def runAll(): Result Void String = {
     printLn("Running Crema framework verification suite...");
     testGfxLayer()?;
@@ -538,6 +648,7 @@ def runAll(): Result Void String = {
     testDirtyDrivenAppRuntime()?;
     testDefaultRealtimeAppRuntime()?;
     testIdleTickOptInRuntime()?;
+    testPerfUpgradesAndParity()?;
     printLn("All Crema framework unit & layout suites passed!");
     Ok(())
 }
