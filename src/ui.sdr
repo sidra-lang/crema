@@ -4,7 +4,7 @@
 
 use std.option.{Option, Some, None}
 use std.list.{listLen, listRev, listAppend, listMap}
-use std.vec.{Vec, vecNew, vecPush, vecToList}
+use std.vec.{Vec, vecNew, vecPush, vecLen, vecGet, vecClear, vecToList}
 use std.map.{Map, mapGet}
 use std.control.{Functor, fmap}
 use crema.gfx.{
@@ -13,7 +13,9 @@ use crema.gfx.{
     FontFamily, FontSans, FontSerif,
     TextAlign, AlignLeft, AlignCenter, AlignRight,
     FontSpec, fontSans, fontSerif, fontMono,
-    measureTextWidth, truncateWithEllipsis, wrapTextLines, wrapTextLinesWithWidth,
+    measureTextWidth, truncateWithEllipsis,
+    wrapTextLines, wrapTextLinesWithWidth,
+    measureWrappedParagraph,
     DrawList, drawCard, drawRect, drawFillRect, drawProgressBar,
     drawText, drawImage, pushClip, popClip, emitImeInput
 }
@@ -91,20 +93,23 @@ pub verified def defaultBoxStyle(): BoxStyle = MkBoxStyle {
     bsClip: false,
 }
 
-pub verified def applyStyles(mods: List StyleMod): BoxStyle = {
-    let cur = cellNew(mods);
-    let st = cellNew(defaultBoxStyle());
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
+pub verified def applyStylesFrom(base: BoxStyle, mods: List StyleMod): BoxStyle = {
+    let cur = cell mods;
+    let st = cell base;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
             Cons(fn, rest) -> {
-                cellSet(st, fn(cellGet(st)));
-                cellSet(cur, rest)
+                st <- fn(@st);
+                cur <- rest
             },
             Nil -> (),
         }
     };
-    cellGet(st)
+    @st
 }
+
+pub verified def applyStyles(mods: List StyleMod): BoxStyle =
+    applyStylesFrom(defaultBoxStyle(), mods)
 
 pub verified def wFit(): StyleMod = (s) -> MkBoxStyle {
     bsWidth: SizeFit, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
@@ -462,15 +467,17 @@ pub verified def box(mods: List StyleMod, child: Element msg): Element msg =
     ElBox(applyStyles(mods), child)
 
 pub verified def card(theme: Theme, mods: List StyleMod, children: List (Element msg)): Element msg = {
-    let baseMods: List StyleMod = [
-        bgGrad(theme.thSurfaceTop, theme.thSurfaceBot),
-        border(1.0, theme.thBorder),
-        rounded(6.0),
-        shadow(4.0, 14.0, theme.thShadow),
-        pad(14.0),
-        gap(8.0)
-    ];
-    ElCol(applyStyles(listAppend(baseMods, mods)), children)
+    let base = MkBoxStyle {
+        bsWidth: SizeFit, bsHeight: SizeFit,
+        bsMinW: 0.0, bsMinH: 0.0, bsMaxW: 999999.0, bsMaxH: 999999.0,
+        bsPadT: 14.0, bsPadR: 14.0, bsPadB: 14.0, bsPadL: 14.0, bsGap: 8.0,
+        bsAlignX: AlignStart, bsAlignY: AlignStart,
+        bsFillTop: theme.thSurfaceTop, bsFillBot: theme.thSurfaceBot,
+        bsBorderCol: theme.thBorder, bsBorderW: 1.0, bsRadius: 6.0,
+        bsShadowCol: theme.thShadow, bsShadowY: 4.0, bsShadowBlur: 14.0,
+        bsClip: false,
+    };
+    ElCol(applyStylesFrom(base, mods), children)
 }
 
 pub verified def row(mods: List StyleMod, children: List (Element msg)): Element msg =
@@ -508,7 +515,16 @@ pub verified def paragraph(font: FontSpec, lineHeight: Float, col: Color, txt: S
 
 pub verified def badge(txt: String, fg: Color, bgCol: Color, bdCol: Color): Element msg =
     ElBox(
-        applyStyles([padXY(8.0, 3.0), bg(bgCol), border(0.8, bdCol), rounded(3.0)]),
+        MkBoxStyle {
+            bsWidth: SizeFit, bsHeight: SizeFit,
+            bsMinW: 0.0, bsMinH: 0.0, bsMaxW: 999999.0, bsMaxH: 999999.0,
+            bsPadT: 3.0, bsPadR: 8.0, bsPadB: 3.0, bsPadL: 8.0, bsGap: 0.0,
+            bsAlignX: AlignStart, bsAlignY: AlignStart,
+            bsFillTop: bgCol, bsFillBot: bgCol,
+            bsBorderCol: bdCol, bsBorderW: 0.8, bsRadius: 3.0,
+            bsShadowCol: 0, bsShadowY: 0.0, bsShadowBlur: 0.0,
+            bsClip: false,
+        },
         ElText(fontSans(11.0, 600), fg, AlignCenter, txt)
     )
 
@@ -522,20 +538,59 @@ pub verified def progressBar(
     trackCol: Color,
     rightLabel: String
 ): Element msg = {
-    let base: List StyleMod = [wGrow(1.0), hFixed(10.0), rounded(2.5)];
-    ElProgressBar(applyStyles(listAppend(base, mods)), ratio, trailRatio, fillStart, fillEnd, trailCol, trackCol, rightLabel)
+    let base = MkBoxStyle {
+        bsWidth: SizeGrow(1.0), bsHeight: SizeFixed(10.0),
+        bsMinW: 0.0, bsMinH: 0.0, bsMaxW: 999999.0, bsMaxH: 999999.0,
+        bsPadT: 0.0, bsPadR: 0.0, bsPadB: 0.0, bsPadL: 0.0, bsGap: 0.0,
+        bsAlignX: AlignStart, bsAlignY: AlignStart,
+        bsFillTop: 0, bsFillBot: 0,
+        bsBorderCol: 0, bsBorderW: 0.0, bsRadius: 2.5,
+        bsShadowCol: 0, bsShadowY: 0.0, bsShadowBlur: 0.0,
+        bsClip: false,
+    };
+    ElProgressBar(applyStylesFrom(base, mods), ratio, trailRatio, fillStart, fillEnd, trailCol, trackCol, rightLabel)
 }
 
 pub verified def imageBox(imgKey: String, w: Float, h: Float, radius: Float): Element msg =
-    ElImage(applyStyles([fixedSize(w, h), rounded(radius)]), imgKey, 1.0)
+    ElImage(
+        MkBoxStyle {
+            bsWidth: SizeFixed(maxFloat(0.0, w)), bsHeight: SizeFixed(maxFloat(0.0, h)),
+            bsMinW: 0.0, bsMinH: 0.0, bsMaxW: 999999.0, bsMaxH: 999999.0,
+            bsPadT: 0.0, bsPadR: 0.0, bsPadB: 0.0, bsPadL: 0.0, bsGap: 0.0,
+            bsAlignX: AlignStart, bsAlignY: AlignStart,
+            bsFillTop: 0, bsFillBot: 0,
+            bsBorderCol: 0, bsBorderW: 0.0, bsRadius: maxFloat(0.0, radius),
+            bsShadowCol: 0, bsShadowY: 0.0, bsShadowBlur: 0.0,
+            bsClip: false,
+        },
+        imgKey, 1.0
+    )
 
 pub verified def button(theme: Theme, btnKey: String, labelTxt: String, mOnClick: Option msg): Element msg = {
     let disabled = match mOnClick { None -> true, Some(_) -> false };
     let baseFill = if (disabled) withAlpha(theme.thSurfaceTop, 0.45) else theme.thPrimary;
     let hovFill = if (disabled) baseFill else theme.thPrimaryHover;
     let fg = if (disabled) theme.thMuted else theme.thPrimaryText;
-    let norm = applyStyles([padXY(14.0, 8.0), hFixed(34.0), bg(baseFill), border(1.0, withAlpha(theme.thInk, 0.14)), rounded(5.0)]);
-    let hov = applyStyles([padXY(14.0, 8.0), hFixed(34.0), bg(hovFill), border(1.0, theme.thAccent), rounded(5.0)]);
+    let norm = MkBoxStyle {
+        bsWidth: SizeFit, bsHeight: SizeFixed(34.0),
+        bsMinW: 0.0, bsMinH: 0.0, bsMaxW: 999999.0, bsMaxH: 999999.0,
+        bsPadT: 8.0, bsPadR: 14.0, bsPadB: 8.0, bsPadL: 14.0, bsGap: 0.0,
+        bsAlignX: AlignStart, bsAlignY: AlignStart,
+        bsFillTop: baseFill, bsFillBot: baseFill,
+        bsBorderCol: withAlpha(theme.thInk, 0.14), bsBorderW: 1.0, bsRadius: 5.0,
+        bsShadowCol: 0, bsShadowY: 0.0, bsShadowBlur: 0.0,
+        bsClip: false,
+    };
+    let hov = MkBoxStyle {
+        bsWidth: SizeFit, bsHeight: SizeFixed(34.0),
+        bsMinW: 0.0, bsMinH: 0.0, bsMaxW: 999999.0, bsMaxH: 999999.0,
+        bsPadT: 8.0, bsPadR: 14.0, bsPadB: 8.0, bsPadL: 14.0, bsGap: 0.0,
+        bsAlignX: AlignStart, bsAlignY: AlignStart,
+        bsFillTop: hovFill, bsFillBot: hovFill,
+        bsBorderCol: theme.thAccent, bsBorderW: 1.0, bsRadius: 5.0,
+        bsShadowCol: 0, bsShadowY: 0.0, bsShadowBlur: 0.0,
+        bsClip: false,
+    };
     ElButton(btnKey, norm, hov, fontSans(13.0, 600), fg, labelTxt, mOnClick)
 }
 
@@ -544,10 +599,27 @@ pub verified def outlineButton(theme: Theme, btnKey: String, active: Bool, label
     let normBg = if (active) theme.thInk else theme.thSurfaceTop;
     let hovBg = if (active) theme.thInk else theme.thSurfaceBot;
     let normBd = if (active) theme.thAccent else theme.thBorder;
-    let hovBd = theme.thAccent;
     let fg = if (active) theme.thSurfaceTop else if (disabled) theme.thMuted else theme.thInk;
-    let norm = applyStyles([padXY(12.0, 7.0), hFixed(32.0), bg(normBg), border(1.0, normBd), rounded(3.5)]);
-    let hov = applyStyles([padXY(12.0, 7.0), hFixed(32.0), bg(hovBg), border(1.0, hovBd), rounded(3.5)]);
+    let norm = MkBoxStyle {
+        bsWidth: SizeFit, bsHeight: SizeFixed(32.0),
+        bsMinW: 0.0, bsMinH: 0.0, bsMaxW: 999999.0, bsMaxH: 999999.0,
+        bsPadT: 7.0, bsPadR: 12.0, bsPadB: 7.0, bsPadL: 12.0, bsGap: 0.0,
+        bsAlignX: AlignStart, bsAlignY: AlignStart,
+        bsFillTop: normBg, bsFillBot: normBg,
+        bsBorderCol: normBd, bsBorderW: 1.0, bsRadius: 3.5,
+        bsShadowCol: 0, bsShadowY: 0.0, bsShadowBlur: 0.0,
+        bsClip: false,
+    };
+    let hov = MkBoxStyle {
+        bsWidth: SizeFit, bsHeight: SizeFixed(32.0),
+        bsMinW: 0.0, bsMinH: 0.0, bsMaxW: 999999.0, bsMaxH: 999999.0,
+        bsPadT: 7.0, bsPadR: 12.0, bsPadB: 7.0, bsPadL: 12.0, bsGap: 0.0,
+        bsAlignX: AlignStart, bsAlignY: AlignStart,
+        bsFillTop: hovBg, bsFillBot: hovBg,
+        bsBorderCol: theme.thAccent, bsBorderW: 1.0, bsRadius: 3.5,
+        bsShadowCol: 0, bsShadowY: 0.0, bsShadowBlur: 0.0,
+        bsClip: false,
+    };
     ElButton(btnKey, norm, hov, fontSans(12.5, 600), fg, labelTxt, mOnClick)
 }
 
@@ -559,7 +631,7 @@ pub verified def interactive(
     child: Element msg
 ): Element msg = {
     let norm = applyStyles(normalMods);
-    let hov = applyStyles(listAppend(normalMods, hoverMods));
+    let hov = applyStylesFrom(norm, hoverMods);
     let cur = match mOnClick { Some(_) -> "pointer", None -> "default" };
     ElInteractive(hitKey, norm, hov, cur, mOnClick, child)
 }
@@ -573,13 +645,19 @@ pub verified def textInput(
     onInput: String -> msg,
     mOnSubmit: Option msg
 ): Element msg = {
-    let base: List StyleMod = [
-        wGrow(1.0), hFixed(36.0), padXY(10.0, 8.0),
-        bg(theme.thSurfaceTop), border(1.0, theme.thBorder), rounded(3.5)
-    ];
+    let base = MkBoxStyle {
+        bsWidth: SizeGrow(1.0), bsHeight: SizeFixed(36.0),
+        bsMinW: 0.0, bsMinH: 0.0, bsMaxW: 999999.0, bsMaxH: 999999.0,
+        bsPadT: 8.0, bsPadR: 10.0, bsPadB: 8.0, bsPadL: 10.0, bsGap: 0.0,
+        bsAlignX: AlignStart, bsAlignY: AlignStart,
+        bsFillTop: theme.thSurfaceTop, bsFillBot: theme.thSurfaceTop,
+        bsBorderCol: theme.thBorder, bsBorderW: 1.0, bsRadius: 3.5,
+        bsShadowCol: 0, bsShadowY: 0.0, bsShadowBlur: 0.0,
+        bsClip: false,
+    };
     ElTextInput(
         inputId,
-        applyStyles(listAppend(base, mods)),
+        applyStylesFrom(base, mods),
         fontSans(13.5, 500),
         theme.thInk,
         withAlpha(theme.thMuted, 0.72),
@@ -601,7 +679,7 @@ pub verified def styledButton(
     mOnClick: Option msg
 ): Element msg = {
     let norm = applyStyles(normalMods);
-    let hov = applyStyles(listAppend(normalMods, hoverMods));
+    let hov = applyStylesFrom(norm, hoverMods);
     ElButton(btnKey, norm, hov, font, fgCol, labelTxt, mOnClick)
 }
 
@@ -767,19 +845,31 @@ verified def innerAvailH(st: BoxStyle, availH: Float): Float = {
 }
 
 verified def filterVisible(xs: List (Element msg)): List (Element msg) = {
-    let outRev: Cell (List (Element msg)) = cellNew(Nil);
-    let cur = cellNew(xs);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
-            Cons(ElEmpty, r) -> cellSet(cur, r),
-            Cons(el, r) -> {
-                cellSet(outRev, Cons(el, cellGet(outRev)));
-                cellSet(cur, r)
-            },
+    let scan = cell xs;
+    let hasEmpty = cell false;
+    while (match @scan { Nil -> false, _ -> !(@hasEmpty) }) {
+        match @scan {
+            Cons(ElEmpty, _) -> hasEmpty <- true,
+            Cons(_, r) -> scan <- r,
             Nil -> (),
         }
     };
-    listRev(cellGet(outRev))
+    if (!(@hasEmpty)) xs
+    else {
+        let outRev: Cell (List (Element msg)) = cell Nil;
+        let cur = cell xs;
+        while (match @cur { Nil -> false, _ -> true }) {
+            match @cur {
+                Cons(ElEmpty, r) -> cur <- r,
+                Cons(el, r) -> {
+                    outRev <- Cons(el, @outRev);
+                    cur <- r
+                },
+                Nil -> (),
+            }
+        };
+        listRev(@outRev)
+    }
 }
 
 verified def isFixedWidthAxis(sz: AxisSize): Bool = match sz {
@@ -836,31 +926,31 @@ verified def rowShrinkTier(el: Element msg): Int =
         ElCol(bst, children) ->
             if (!isTransparentFitStyle(bst)) 1
             else {
-                let cur = cellNew(filterVisible(children));
-                let allSoft = cellNew(true);
-                while (match cellGet(cur) { Nil -> false, _ -> cellGet(allSoft) }) {
-                    match cellGet(cur) {
+                let cur = cell filterVisible(children);
+                let allSoft = cell true;
+                while (match @cur { Nil -> false, _ -> @allSoft }) {
+                    match @cur {
                         Cons(c, r) -> {
-                            if (!isSoftTextLeaf(c)) cellSet(allSoft, false) else ();
-                            cellSet(cur, r)
+                            if (!isSoftTextLeaf(c)) allSoft <- false else ();
+                            cur <- r
                         },
                         Nil -> (),
                     }
                 };
-                if (cellGet(allSoft)) 0 else 1
+                if (@allSoft) 0 else 1
             },
         _ -> 1,
     }
 
 verified def measureShrunkRowChildH(el: Element msg, allocW: Float, fallbackH: Float): Float = match el {
     ElParagraph(fn, lineH, _, txt) -> {
-        let lines = wrapTextLines(fn, maxFloat(0.0, allocW), txt);
-        intToFloat(listLen(lines)) * maxFloat(fn.fsSize * 1.2, lineH)
+        let (nLines, _) = measureWrappedParagraph(fn, maxFloat(0.0, allocW), txt);
+        intToFloat(nLines) * maxFloat(fn.fsSize * 1.2, lineH)
     },
     ElBox(st, ElParagraph(fn, lineH, _, txt)) -> {
         let iw = maxFloat(0.0, allocW - st.bsPadL - st.bsPadR);
-        let lines = wrapTextLines(fn, iw, txt);
-        intToFloat(listLen(lines)) * maxFloat(fn.fsSize * 1.2, lineH) + st.bsPadT + st.bsPadB
+        let (nLines, _) = measureWrappedParagraph(fn, iw, txt);
+        intToFloat(nLines) * maxFloat(fn.fsSize * 1.2, lineH) + st.bsPadT + st.bsPadB
     },
     _ -> fallbackH,
 }
@@ -892,16 +982,16 @@ verified def measureRowMaxH(
     remW: Float,
     gTotal: Float
 ): Float = {
-    let maxH = cellNew(0.0);
-    let cEl = cellNew(vis);
-    let cM = cellNew(metas);
-    while (match cellGet(cEl) { Nil -> false, _ -> true }) {
-        match cellGet(cEl) {
+    let maxH = cell 0.0;
+    let cEl = cell vis;
+    let cM = cell metas;
+    while (match @cEl { Nil -> false, _ -> true }) {
+        match @cEl {
             Cons(c, rEl) -> {
-                cellSet(cEl, rEl);
-                match cellGet(cM) {
+                cEl <- rEl;
+                match @cM {
                     Cons((mw, mh, gx, tier), rM) -> {
-                        cellSet(cM, rM);
+                        cM <- rM;
                         let allocW =
                             if (gx > 0.0) remW * (gx / gTotal)
                             else if (tier == 0) mw * softScale
@@ -911,7 +1001,7 @@ verified def measureRowMaxH(
                             if (allocW < mw - 0.5 || (gx > 0.0 && allocW != mw))
                                 measureShrunkRowChildH(c, maxFloat(0.0, allocW), mh)
                             else mh;
-                        if (effH > cellGet(maxH)) cellSet(maxH, effH) else ()
+                        if (effH > @maxH) maxH <- effH else ()
                     },
                     Nil -> (),
                 }
@@ -919,7 +1009,7 @@ verified def measureRowMaxH(
             Nil -> (),
         }
     };
-    cellGet(maxH)
+    @maxH
 }
 
 verified def isKnownAxis(sz: AxisSize): Bool = match sz {
@@ -999,13 +1089,13 @@ verified def measuredGrowY(m: MeasuredEl msg): Float = match m {
 
 verified def measureShrunkMeasuredChildH(m: MeasuredEl msg, allocW: Float, fallbackH: Float): Float = match m {
     MePara(_, _, fn, lineH, _, txt, _, _, _) -> {
-        let lines = wrapTextLines(fn, maxFloat(0.0, allocW), txt);
-        intToFloat(listLen(lines)) * maxFloat(fn.fsSize * 1.2, lineH)
+        let (nLines, _) = measureWrappedParagraph(fn, maxFloat(0.0, allocW), txt);
+        intToFloat(nLines) * maxFloat(fn.fsSize * 1.2, lineH)
     },
     MeBox(_, _, _, st, MePara(_, _, fn, lineH, _, txt, _, _, _)) -> {
         let iw = maxFloat(0.0, allocW - st.bsPadL - st.bsPadR);
-        let lines = wrapTextLines(fn, iw, txt);
-        intToFloat(listLen(lines)) * maxFloat(fn.fsSize * 1.2, lineH) + st.bsPadT + st.bsPadB
+        let (nLines, _) = measureWrappedParagraph(fn, iw, txt);
+        intToFloat(nLines) * maxFloat(fn.fsSize * 1.2, lineH) + st.bsPadT + st.bsPadB
     },
     MePlain(_, _, el) -> measureShrunkRowChildH(el, allocW, fallbackH),
     _ -> fallbackH,
@@ -1019,12 +1109,12 @@ verified def measureRowMaxHMeasured(
     remW: Float,
     gTotal: Float
 ): Float = {
-    let maxH = cellNew(0.0);
-    let cM = cellNew(metas);
-    while (match cellGet(cM) { Nil -> false, _ -> true }) {
-        match cellGet(cM) {
+    let maxH = cell 0.0;
+    let cM = cell metas;
+    while (match @cM { Nil -> false, _ -> true }) {
+        match @cM {
             Cons((cm, mw, mh, gx, tier), rM) -> {
-                cellSet(cM, rM);
+                cM <- rM;
                 let allocW =
                     if (gx > 0.0) remW * (gx / gTotal)
                     else if (tier == 0) mw * softScale
@@ -1034,299 +1124,317 @@ verified def measureRowMaxHMeasured(
                     if (allocW < mw - 0.5 || (gx > 0.0 && allocW != mw))
                         measureShrunkMeasuredChildH(cm, maxFloat(0.0, allocW), mh)
                     else mh;
-                if (effH > cellGet(maxH)) cellSet(maxH, effH) else ()
+                if (effH > @maxH) maxH <- effH else ()
             },
             Nil -> (),
         }
     };
-    cellGet(maxH)
+    @maxH
 }
 
-verified def measureTree(el: Element msg, availW: Float, availH: Float): MeasuredEl msg = match el {
-    ElEmpty -> MePlain(0.0, 0.0, el),
-    ElSpacer(w, h, _) -> MePlain(w, h, el),
-    ElText(fn, _, _, txt) -> MePlain(measureTextWidth(fn, txt) + 2.0, fn.fsSize * 1.35, el),
-    ElParagraph(fn, lineH, col, txt) -> {
-        let (lines, maxLineW) = wrapTextLinesWithWidth(fn, availW, txt);
-        let n = listLen(lines);
-        let mw = minFloat(availW, maxLineW + 2.0);
-        let mh = intToFloat(n) * maxFloat(fn.fsSize * 1.2, lineH);
-        MePara(mw, mh, fn, lineH, col, txt, lines, availW, maxLineW)
-    },
-    ElProgressBar(st, _, _, _, _, _, _, _) -> MePlain(
-        resolveIntrinsicAxis(st.bsWidth, 120.0, availW, st.bsMinW, st.bsMaxW),
-        resolveIntrinsicAxis(st.bsHeight, 10.0, availH, st.bsMinH, st.bsMaxH),
-        el
-    ),
-    ElImage(st, _, _) -> MePlain(
-        resolveIntrinsicAxis(st.bsWidth, 48.0, availW, st.bsMinW, st.bsMaxW),
-        resolveIntrinsicAxis(st.bsHeight, 48.0, availH, st.bsMinH, st.bsMaxH),
-        el
-    ),
-    ElButton(_, st, _, fn, _, lbl, _) -> {
-        let cw = measureTextWidth(fn, lbl) + st.bsPadL + st.bsPadR + 4.0;
-        let ch = fn.fsSize * 1.35 + st.bsPadT + st.bsPadB;
-        MePlain(
-            resolveIntrinsicAxis(st.bsWidth, cw, availW, st.bsMinW, st.bsMaxW),
-            resolveIntrinsicAxis(st.bsHeight, ch, availH, st.bsMinH, st.bsMaxH),
+verified def canShortCircuitMeasure(st: BoxStyle, needW: Bool, needH: Bool): Bool =
+    (!needW || isKnownAxis(st.bsWidth)) && (!needH || isKnownAxis(st.bsHeight))
+
+verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, needW: Bool, needH: Bool): MeasuredEl msg =
+    if (!needW && !needH) MePlain(0.0, 0.0, el)
+    else match el {
+        ElEmpty -> MePlain(0.0, 0.0, el),
+        ElSpacer(w, h, _) -> MePlain(w, h, el),
+        ElText(fn, _, _, txt) -> MePlain(if (needW) measureTextWidth(fn, txt) + 2.0 else 0.0, fn.fsSize * 1.35, el),
+        ElParagraph(fn, lineH, col, txt) -> {
+            let (n, maxLineW) = measureWrappedParagraph(fn, availW, txt);
+            let mw = minFloat(availW, maxLineW + 2.0);
+            let mh = intToFloat(n) * maxFloat(fn.fsSize * 1.2, lineH);
+            MePara(mw, mh, fn, lineH, col, txt, Nil, availW, maxLineW)
+        },
+        ElProgressBar(st, _, _, _, _, _, _, _) -> MePlain(
+            resolveIntrinsicAxis(st.bsWidth, 120.0, availW, st.bsMinW, st.bsMaxW),
+            resolveIntrinsicAxis(st.bsHeight, 10.0, availH, st.bsMinH, st.bsMaxH),
             el
-        )
-    },
-    ElInteractive(id, st, hovSt, cur, mMsg, child) ->
-        if (isKnownAxis(st.bsWidth) && isKnownAxis(st.bsHeight)) {
-            MePlain(
-                resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH),
-                el
-            )
-        } else {
-            let iw = innerAvailW(st, availW);
-            let ih = innerAvailH(st, availH);
-            let cm = measureTree(child, iw, ih);
-            let (cw, ch) = measuredDims(cm);
-            MeInteractive(
-                resolveIntrinsicAxis(st.bsWidth, cw + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, ch + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-                iw, id, st, hovSt, cur, mMsg, cm
-            )
-        },
-    ElTextInput(_, st, fn, _, _, _, _, _, _, _) -> {
-        let ch = fn.fsSize * 1.35 + st.bsPadT + st.bsPadB;
-        MePlain(
-            resolveIntrinsicAxis(st.bsWidth, 180.0, availW, st.bsMinW, st.bsMaxW),
-            resolveIntrinsicAxis(st.bsHeight, ch, availH, st.bsMinH, st.bsMaxH),
+        ),
+        ElImage(st, _, _) -> MePlain(
+            resolveIntrinsicAxis(st.bsWidth, 48.0, availW, st.bsMinW, st.bsMaxW),
+            resolveIntrinsicAxis(st.bsHeight, 48.0, availH, st.bsMinH, st.bsMaxH),
             el
-        )
-    },
-    ElCanvas(st, _) -> MePlain(
-        resolveIntrinsicAxis(st.bsWidth, 240.0, availW, st.bsMinW, st.bsMaxW),
-        resolveIntrinsicAxis(st.bsHeight, 160.0, availH, st.bsMinH, st.bsMaxH),
-        el
-    ),
-    ElCanvasInteractive(st, _, _, _) -> MePlain(
-        resolveIntrinsicAxis(st.bsWidth, 240.0, availW, st.bsMinW, st.bsMaxW),
-        resolveIntrinsicAxis(st.bsHeight, 160.0, availH, st.bsMinH, st.bsMaxH),
-        el
-    ),
-    ElBox(st, child) ->
-        if (isKnownAxis(st.bsWidth) && isKnownAxis(st.bsHeight)) {
+        ),
+        ElButton(_, st, _, fn, _, lbl, _) -> {
+            let cw = if (needW && !isKnownAxis(st.bsWidth)) measureTextWidth(fn, lbl) + st.bsPadL + st.bsPadR + 4.0 else 0.0;
+            let ch = fn.fsSize * 1.35 + st.bsPadT + st.bsPadB;
             MePlain(
-                resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH),
+                resolveIntrinsicAxis(st.bsWidth, cw, availW, st.bsMinW, st.bsMaxW),
+                resolveIntrinsicAxis(st.bsHeight, ch, availH, st.bsMinH, st.bsMaxH),
                 el
-            )
-        } else {
-            let iw = innerAvailW(st, availW);
-            let ih = innerAvailH(st, availH);
-            let cm = measureTree(child, iw, ih);
-            let (cw, ch) = measuredDims(cm);
-            MeBox(
-                resolveIntrinsicAxis(st.bsWidth, cw + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, ch + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-                iw, st, cm
             )
         },
-    ElRow(st, children) ->
-        if (isKnownAxis(st.bsWidth) && isKnownAxis(st.bsHeight)) {
-            MePlain(
-                resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH),
-                el
-            )
-        } else {
-            let iw = innerAvailW(st, availW);
-            let ih = innerAvailH(st, availH);
-            let nonEmpty = filterVisible(children);
-            let count = listLen(nonEmpty);
-            let totalGaps = if (count > 1) intToFloat(count - 1) * st.bsGap else 0.0;
-            let sumW = cellNew(0.0);
-            let softSum = cellNew(0.0);
-            let fitSum = cellNew(0.0);
-            let fixedSum = cellNew(0.0);
-            let growSum = cellNew(0.0);
-            let measuredRev: Cell (List (MeasuredEl msg, Float, Float, Float, Int)) = cellNew(Nil);
-            let cur = cellNew(nonEmpty);
-            while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                match cellGet(cur) {
-                    Cons(c, r) -> {
-                        let cm = measureTree(c, iw, ih);
-                        let (cw, ch) = measuredDims(cm);
-                        let gx = elementGrowX(c);
-                        let tier = if (gx > 0.0) 3 else rowShrinkTier(c);
-                        cellSet(sumW, cellGet(sumW) + cw);
-                        if (gx > 0.0) cellSet(growSum, cellGet(growSum) + gx)
-                        else if (tier == 0) cellSet(softSum, cellGet(softSum) + cw)
-                        else if (tier == 1) cellSet(fitSum, cellGet(fitSum) + cw)
-                        else cellSet(fixedSum, cellGet(fixedSum) + cw);
-                        cellSet(measuredRev, Cons((cm, cw, ch, gx, tier), cellGet(measuredRev)));
-                        cellSet(cur, r)
-                    },
-                    Nil -> (),
-                }
-            };
-            let metas = listRev(cellGet(measuredRev));
-            let gTotal = cellGet(growSum);
-            let nonGrowSum = cellGet(softSum) + cellGet(fitSum) + cellGet(fixedSum);
-            let (softScale, fitScale, fixedScale, remW) = computeRowScales(cellGet(softSum), cellGet(fitSum), cellGet(fixedSum), totalGaps, iw);
-            let maxH = measureRowMaxHMeasured(metas, softScale, fitScale, fixedScale, remW, gTotal);
-            MeRow(
-                resolveIntrinsicAxis(st.bsWidth, cellGet(sumW) + totalGaps + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, maxH + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-                iw, st, metas, softScale, fitScale, fixedScale, remW, gTotal, nonGrowSum
-            )
-        },
-    ElWrapRow(st, rowGap, children) ->
-        if (isKnownAxis(st.bsWidth) && isKnownAxis(st.bsHeight)) {
-            MePlain(
-                resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH),
-                el
-            )
-        } else {
-            let iw = maxFloat(1.0, innerAvailW(st, availW));
-            let ih = innerAvailH(st, availH);
-            let nonEmpty = filterVisible(children);
-            if (listLen(nonEmpty) == 0) {
-                MeWrapRow(
-                    resolveIntrinsicAxis(st.bsWidth, st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-                    resolveIntrinsicAxis(st.bsHeight, st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-                    iw, st, rowGap, Nil
+        ElInteractive(id, st, hovSt, cur, mMsg, child) ->
+            if (canShortCircuitMeasure(st, needW, needH)) {
+                MePlain(
+                    if (isKnownAxis(st.bsWidth)) resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW) else 0.0,
+                    if (isKnownAxis(st.bsHeight)) resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH) else 0.0,
+                    el
                 )
             } else {
-                let lineW = cellNew(0.0);
-                let lineH = cellNew(0.0);
-                let lineHasItem = cellNew(false);
-                let maxLineW = cellNew(0.0);
-                let totalH = cellNew(0.0);
-                let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cellNew(Nil);
-                let cur = cellNew(nonEmpty);
-                while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                    match cellGet(cur) {
+                let iw = innerAvailW(st, availW);
+                let ih = innerAvailH(st, availH);
+                let childNeedW = (needW && !isKnownAxis(st.bsWidth)) || !isStretchOrGrowX(st, child);
+                let childNeedH = (needH && !isKnownAxis(st.bsHeight)) || !isStretchOrGrowY(st, child);
+                let cm = measureTreeAxes(child, iw, ih, childNeedW, childNeedH);
+                let (cw, ch) = measuredDims(cm);
+                MeInteractive(
+                    resolveIntrinsicAxis(st.bsWidth, cw + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+                    resolveIntrinsicAxis(st.bsHeight, ch + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
+                    iw, id, st, hovSt, cur, mMsg, cm
+                )
+            },
+        ElTextInput(_, st, fn, _, _, _, _, _, _, _) -> {
+            let ch = fn.fsSize * 1.35 + st.bsPadT + st.bsPadB;
+            MePlain(
+                resolveIntrinsicAxis(st.bsWidth, 180.0, availW, st.bsMinW, st.bsMaxW),
+                resolveIntrinsicAxis(st.bsHeight, ch, availH, st.bsMinH, st.bsMaxH),
+                el
+            )
+        },
+        ElCanvas(st, _) -> MePlain(
+            resolveIntrinsicAxis(st.bsWidth, 240.0, availW, st.bsMinW, st.bsMaxW),
+            resolveIntrinsicAxis(st.bsHeight, 160.0, availH, st.bsMinH, st.bsMaxH),
+            el
+        ),
+        ElCanvasInteractive(st, _, _, _) -> MePlain(
+            resolveIntrinsicAxis(st.bsWidth, 240.0, availW, st.bsMinW, st.bsMaxW),
+            resolveIntrinsicAxis(st.bsHeight, 160.0, availH, st.bsMinH, st.bsMaxH),
+            el
+        ),
+        ElBox(st, child) ->
+            if (canShortCircuitMeasure(st, needW, needH)) {
+                MePlain(
+                    if (isKnownAxis(st.bsWidth)) resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW) else 0.0,
+                    if (isKnownAxis(st.bsHeight)) resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH) else 0.0,
+                    el
+                )
+            } else {
+                let iw = innerAvailW(st, availW);
+                let ih = innerAvailH(st, availH);
+                let childNeedW = (needW && !isKnownAxis(st.bsWidth)) || !isStretchOrGrowX(st, child);
+                let childNeedH = (needH && !isKnownAxis(st.bsHeight)) || !isStretchOrGrowY(st, child);
+                let cm = measureTreeAxes(child, iw, ih, childNeedW, childNeedH);
+                let (cw, ch) = measuredDims(cm);
+                MeBox(
+                    resolveIntrinsicAxis(st.bsWidth, cw + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+                    resolveIntrinsicAxis(st.bsHeight, ch + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
+                    iw, st, cm
+                )
+            },
+        ElRow(st, children) ->
+            if (canShortCircuitMeasure(st, needW, needH)) {
+                MePlain(
+                    if (isKnownAxis(st.bsWidth)) resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW) else 0.0,
+                    if (isKnownAxis(st.bsHeight)) resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH) else 0.0,
+                    el
+                )
+            } else {
+                let iw = innerAvailW(st, availW);
+                let ih = innerAvailH(st, availH);
+                let nonEmpty = filterVisible(children);
+                let count = listLen(nonEmpty);
+                let totalGaps = if (count > 1) intToFloat(count - 1) * st.bsGap else 0.0;
+                let sumW = cell 0.0;
+                let softSum = cell 0.0;
+                let fitSum = cell 0.0;
+                let fixedSum = cell 0.0;
+                let growSum = cell 0.0;
+                let measuredRev: Cell (List (MeasuredEl msg, Float, Float, Float, Int)) = cell Nil;
+                let cur = cell nonEmpty;
+                while (match @cur { Nil -> false, _ -> true }) {
+                    match @cur {
                         Cons(c, r) -> {
-                            let cm = measureTree(c, iw, ih);
-                            let (cw0, ch) = measuredDims(cm);
-                            let cw = minFloat(iw, cw0);
-                            cellSet(itemsRev, Cons((cm, cw, ch), cellGet(itemsRev)));
-                            let lw = cellGet(lineW);
-                            let lh = cellGet(lineH);
-                            if (cellGet(lineHasItem) && lw + st.bsGap + cw > iw) {
-                                if (lw > cellGet(maxLineW)) cellSet(maxLineW, lw) else ();
-                                cellSet(totalH, cellGet(totalH) + lh + rowGap);
-                                cellSet(lineW, cw);
-                                cellSet(lineH, ch);
-                                cellSet(lineHasItem, true)
-                            } else {
-                                cellSet(lineW, if (cellGet(lineHasItem)) lw + st.bsGap + cw else cw);
-                                if (ch > lh) cellSet(lineH, ch) else ();
-                                cellSet(lineHasItem, true)
-                            };
-                            cellSet(cur, r)
+                            let cNeedH = (needH && !isKnownAxis(st.bsHeight)) || !isStretchOrGrowY(st, c);
+                            let cm = measureTreeAxes(c, iw, ih, true, cNeedH);
+                            let (cw, ch) = measuredDims(cm);
+                            let gx = elementGrowX(c);
+                            let tier = if (gx > 0.0) 3 else rowShrinkTier(c);
+                            sumW <- @sumW + cw;
+                            if (gx > 0.0) growSum <- @growSum + gx
+                            else if (tier == 0) softSum <- @softSum + cw
+                            else if (tier == 1) fitSum <- @fitSum + cw
+                            else fixedSum <- @fixedSum + cw;
+                            measuredRev <- Cons((cm, cw, ch, gx, tier), @measuredRev);
+                            cur <- r
                         },
                         Nil -> (),
                     }
                 };
-                if (cellGet(lineW) > cellGet(maxLineW)) cellSet(maxLineW, cellGet(lineW)) else ();
-                let finalH = cellGet(totalH) + cellGet(lineH);
-                MeWrapRow(
-                    resolveIntrinsicAxis(st.bsWidth, cellGet(maxLineW) + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-                    resolveIntrinsicAxis(st.bsHeight, finalH + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-                    iw, st, rowGap, listRev(cellGet(itemsRev))
+                let metas = listRev(@measuredRev);
+                let gTotal = @growSum;
+                let nonGrowSum = @softSum + @fitSum + @fixedSum;
+                let (softScale, fitScale, fixedScale, remW) = computeRowScales(@softSum, @fitSum, @fixedSum, totalGaps, iw);
+                let maxH = if (needH && !isKnownAxis(st.bsHeight)) measureRowMaxHMeasured(metas, softScale, fitScale, fixedScale, remW, gTotal) else 0.0;
+                MeRow(
+                    resolveIntrinsicAxis(st.bsWidth, @sumW + totalGaps + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+                    resolveIntrinsicAxis(st.bsHeight, maxH + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
+                    iw, st, metas, softScale, fitScale, fixedScale, remW, gTotal, nonGrowSum
                 )
-            }
-        },
-    ElCol(st, children) ->
-        if (isKnownAxis(st.bsWidth) && isKnownAxis(st.bsHeight)) {
-            MePlain(
-                resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH),
-                el
-            )
-        } else {
-            let iw = innerAvailW(st, availW);
-            let ih = innerAvailH(st, availH);
-            let nonEmpty = filterVisible(children);
-            let count = listLen(nonEmpty);
-            let totalGaps = if (count > 1) intToFloat(count - 1) * st.bsGap else 0.0;
-            let maxW = cellNew(0.0);
-            let sumH = cellNew(0.0);
-            let fixedSum = cellNew(0.0);
-            let growSum = cellNew(0.0);
-            let itemsRev: Cell (List (MeasuredEl msg, Float, Float, Float)) = cellNew(Nil);
-            let cur = cellNew(nonEmpty);
-            while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                match cellGet(cur) {
-                    Cons(c, r) -> {
-                        let cm = measureTree(c, iw, ih);
-                        let (cw, ch) = measuredDims(cm);
-                        let gy = elementGrowY(c);
-                        if (cw > cellGet(maxW)) cellSet(maxW, cw) else ();
-                        cellSet(sumH, cellGet(sumH) + ch);
-                        if (gy > 0.0) cellSet(growSum, cellGet(growSum) + gy)
-                        else cellSet(fixedSum, cellGet(fixedSum) + ch);
-                        cellSet(itemsRev, Cons((cm, cw, ch, gy), cellGet(itemsRev)));
-                        cellSet(cur, r)
-                    },
-                    Nil -> (),
+            },
+        ElWrapRow(st, rowGap, children) ->
+            if (canShortCircuitMeasure(st, needW, needH)) {
+                MePlain(
+                    if (isKnownAxis(st.bsWidth)) resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW) else 0.0,
+                    if (isKnownAxis(st.bsHeight)) resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH) else 0.0,
+                    el
+                )
+            } else {
+                let iw = maxFloat(1.0, innerAvailW(st, availW));
+                let ih = innerAvailH(st, availH);
+                let nonEmpty = filterVisible(children);
+                if (listLen(nonEmpty) == 0) {
+                    MeWrapRow(
+                        resolveIntrinsicAxis(st.bsWidth, st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+                        resolveIntrinsicAxis(st.bsHeight, st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
+                        iw, st, rowGap, Nil
+                    )
+                } else {
+                    let lineW = cell 0.0;
+                    let lineH = cell 0.0;
+                    let lineHasItem = cell false;
+                    let maxLineW = cell 0.0;
+                    let totalH = cell 0.0;
+                    let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
+                    let cur = cell nonEmpty;
+                    while (match @cur { Nil -> false, _ -> true }) {
+                        match @cur {
+                            Cons(c, r) -> {
+                                let cm = measureTreeAxes(c, iw, ih, true, true);
+                                let (cw0, ch) = measuredDims(cm);
+                                let cw = minFloat(iw, cw0);
+                                itemsRev <- Cons((cm, cw, ch), @itemsRev);
+                                let lw = @lineW;
+                                let lh = @lineH;
+                                if (@lineHasItem && lw + st.bsGap + cw > iw) {
+                                    if (lw > @maxLineW) maxLineW <- lw else ();
+                                    totalH <- @totalH + lh + rowGap;
+                                    lineW <- cw;
+                                    lineH <- ch;
+                                    lineHasItem <- true
+                                } else {
+                                    lineW <- if (@lineHasItem) lw + st.bsGap + cw else cw;
+                                    if (ch > lh) lineH <- ch else ();
+                                    lineHasItem <- true
+                                };
+                                cur <- r
+                            },
+                            Nil -> (),
+                        }
+                    };
+                    if (@lineW > @maxLineW) maxLineW <- @lineW else ();
+                    let finalH = @totalH + @lineH;
+                    MeWrapRow(
+                        resolveIntrinsicAxis(st.bsWidth, @maxLineW + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+                        resolveIntrinsicAxis(st.bsHeight, finalH + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
+                        iw, st, rowGap, listRev(@itemsRev)
+                    )
                 }
-            };
-            MeCol(
-                resolveIntrinsicAxis(st.bsWidth, cellGet(maxW) + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, cellGet(sumH) + totalGaps + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-                iw, st, listRev(cellGet(itemsRev)), cellGet(fixedSum), cellGet(growSum)
-            )
-        },
-    ElZStack(st, children) ->
-        if (isKnownAxis(st.bsWidth) && isKnownAxis(st.bsHeight)) {
-            MePlain(
-                resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH),
-                el
-            )
-        } else {
-            let iw = innerAvailW(st, availW);
-            let ih = innerAvailH(st, availH);
-            let maxW = cellNew(0.0);
-            let maxH = cellNew(0.0);
-            let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cellNew(Nil);
-            let cur = cellNew(filterVisible(children));
-            while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                match cellGet(cur) {
-                    Cons(c, r) -> {
-                        let cm = measureTree(c, iw, ih);
-                        let (cw, ch) = measuredDims(cm);
-                        if (cw > cellGet(maxW)) cellSet(maxW, cw) else ();
-                        if (ch > cellGet(maxH)) cellSet(maxH, ch) else ();
-                        cellSet(itemsRev, Cons((cm, cw, ch), cellGet(itemsRev)));
-                        cellSet(cur, r)
-                    },
-                    Nil -> (),
-                }
-            };
-            MeZStack(
-                resolveIntrinsicAxis(st.bsWidth, cellGet(maxW) + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, cellGet(maxH) + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-                iw, st, listRev(cellGet(itemsRev))
-            )
-        },
-    ElScroll(sid, sticky, st, child) ->
-        if (isKnownAxis(st.bsWidth) && isKnownAxis(st.bsHeight)) {
-            MePlain(
-                resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH),
-                el
-            )
-        } else {
-            let iw = innerAvailW(st, availW);
-            let cwAvail = maxFloat(0.0, iw - 8.0);
-            let cm = measureTree(child, cwAvail, 999999.0);
-            let (cw, ch) = measuredDims(cm);
-            MeScroll(
-                resolveIntrinsicAxis(st.bsWidth, cw + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-                resolveIntrinsicAxis(st.bsHeight, minFloat(availH, ch + st.bsPadT + st.bsPadB), availH, st.bsMinH, st.bsMaxH),
-                cwAvail, sid, sticky, st, cm, ch
-            )
-        },
-}
+            },
+        ElCol(st, children) ->
+            if (canShortCircuitMeasure(st, needW, needH)) {
+                MePlain(
+                    if (isKnownAxis(st.bsWidth)) resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW) else 0.0,
+                    if (isKnownAxis(st.bsHeight)) resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH) else 0.0,
+                    el
+                )
+            } else {
+                let iw = innerAvailW(st, availW);
+                let ih = innerAvailH(st, availH);
+                let nonEmpty = filterVisible(children);
+                let count = listLen(nonEmpty);
+                let totalGaps = if (count > 1) intToFloat(count - 1) * st.bsGap else 0.0;
+                let maxW = cell 0.0;
+                let sumH = cell 0.0;
+                let fixedSum = cell 0.0;
+                let growSum = cell 0.0;
+                let itemsRev: Cell (List (MeasuredEl msg, Float, Float, Float)) = cell Nil;
+                let colNeedsChildW = needW && !isKnownAxis(st.bsWidth);
+                let colNeedsChildH = needH && !isKnownAxis(st.bsHeight);
+                let cur = cell nonEmpty;
+                while (match @cur { Nil -> false, _ -> true }) {
+                    match @cur {
+                        Cons(c, r) -> {
+                            let gy = elementGrowY(c);
+                            let cNeedW = colNeedsChildW || !isStretchOrGrowX(st, c);
+                            let cNeedH = colNeedsChildH || gy <= 0.0;
+                            let cm = measureTreeAxes(c, iw, ih, cNeedW, cNeedH);
+                            let (cw, ch) = measuredDims(cm);
+                            if (cw > @maxW) maxW <- cw else ();
+                            sumH <- @sumH + ch;
+                            if (gy > 0.0) growSum <- @growSum + gy
+                            else fixedSum <- @fixedSum + ch;
+                            itemsRev <- Cons((cm, cw, ch, gy), @itemsRev);
+                            cur <- r
+                        },
+                        Nil -> (),
+                    }
+                };
+                MeCol(
+                    resolveIntrinsicAxis(st.bsWidth, @maxW + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+                    resolveIntrinsicAxis(st.bsHeight, @sumH + totalGaps + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
+                    iw, st, listRev(@itemsRev), @fixedSum, @growSum
+                )
+            },
+        ElZStack(st, children) ->
+            if (canShortCircuitMeasure(st, needW, needH)) {
+                MePlain(
+                    if (isKnownAxis(st.bsWidth)) resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW) else 0.0,
+                    if (isKnownAxis(st.bsHeight)) resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH) else 0.0,
+                    el
+                )
+            } else {
+                let iw = innerAvailW(st, availW);
+                let ih = innerAvailH(st, availH);
+                let maxW = cell 0.0;
+                let maxH = cell 0.0;
+                let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
+                let cur = cell filterVisible(children);
+                while (match @cur { Nil -> false, _ -> true }) {
+                    match @cur {
+                        Cons(c, r) -> {
+                            let cNeedW = (needW && !isKnownAxis(st.bsWidth)) || elementGrowX(c) <= 0.0;
+                            let cNeedH = (needH && !isKnownAxis(st.bsHeight)) || elementGrowY(c) <= 0.0;
+                            let cm = measureTreeAxes(c, iw, ih, cNeedW, cNeedH);
+                            let (cw, ch) = measuredDims(cm);
+                            if (cw > @maxW) maxW <- cw else ();
+                            if (ch > @maxH) maxH <- ch else ();
+                            itemsRev <- Cons((cm, cw, ch), @itemsRev);
+                            cur <- r
+                        },
+                        Nil -> (),
+                    }
+                };
+                MeZStack(
+                    resolveIntrinsicAxis(st.bsWidth, @maxW + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+                    resolveIntrinsicAxis(st.bsHeight, @maxH + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
+                    iw, st, listRev(@itemsRev)
+                )
+            },
+        ElScroll(sid, sticky, st, child) ->
+            if (canShortCircuitMeasure(st, needW, needH)) {
+                MePlain(
+                    if (isKnownAxis(st.bsWidth)) resolveIntrinsicAxis(st.bsWidth, 0.0, availW, st.bsMinW, st.bsMaxW) else 0.0,
+                    if (isKnownAxis(st.bsHeight)) resolveIntrinsicAxis(st.bsHeight, 0.0, availH, st.bsMinH, st.bsMaxH) else 0.0,
+                    el
+                )
+            } else {
+                let iw = innerAvailW(st, availW);
+                let cwAvail = maxFloat(0.0, iw - 8.0);
+                let cm = measureTreeAxes(child, cwAvail, 999999.0, needW && !isKnownAxis(st.bsWidth), true);
+                let (cw, ch) = measuredDims(cm);
+                MeScroll(
+                    resolveIntrinsicAxis(st.bsWidth, cw + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+                    resolveIntrinsicAxis(st.bsHeight, minFloat(availH, ch + st.bsPadT + st.bsPadB), availH, st.bsMinH, st.bsMaxH),
+                    cwAvail, sid, sticky, st, cm, ch
+                )
+            },
+    }
+
+verified def measureTree(el: Element msg, availW: Float, availH: Float): MeasuredEl msg =
+    measureTreeAxes(el, availW, availH, true, true)
 
 pub verified def measureElement(el: Element msg, availW: Float, availH: Float): (Float, Float) =
     measuredDims(measureTree(el, availW, availH))
@@ -1406,17 +1514,17 @@ verified def emitParaLines(
             None -> bounds.ry + bounds.rh + fn.fsSize + 2.0,
         }
     );
-    let curY = cellNew(bounds.ry + fn.fsSize * 0.92);
-    let cur = cellNew(lines);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
+    let curY = cell (bounds.ry + fn.fsSize * 0.92);
+    let cur = cell lines;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
             Cons(ln, rest) -> {
-                let y = cellGet(curY);
+                let y = @curY;
                 if (y >= minY && y - fn.fsSize <= bounds.ry + bounds.rh + 2.0 && y <= maxY) {
                     drawText(dl, bounds.rx, y, fn, AlignLeft, col, ln)
                 } else ();
-                cellSet(curY, y + lh);
-                cellSet(cur, rest)
+                curY <- y + lh;
+                cur <- rest
             },
             Nil -> (),
         }
@@ -1433,11 +1541,14 @@ verified def emitMeasured(
     out: UiEmitOut msg
 ): Void = match me {
     MePara(_, _, fn, lineH, col, txt, lines, wrapW, maxLineW) ->
-        if (sameDim(bounds.rw, wrapW) || (bounds.rw < wrapW && maxLineW <= bounds.rw + 0.5)) {
-            emitParaLines(fn, lineH, col, lines, bounds, mClip, out.uoDl)
-        } else {
-            let reLines = wrapTextLines(fn, bounds.rw, txt);
-            emitParaLines(fn, lineH, col, reLines, bounds, mClip, out.uoDl)
+        match lines {
+            Cons(_, _) if (sameDim(bounds.rw, wrapW) || (bounds.rw < wrapW && maxLineW <= bounds.rw + 0.5)) ->
+                emitParaLines(fn, lineH, col, lines, bounds, mClip, out.uoDl),
+            _ -> {
+                let effW = if (sameDim(bounds.rw, wrapW) || (bounds.rw < wrapW && maxLineW <= bounds.rw + 0.5)) wrapW else bounds.rw;
+                let (reLines, _) = wrapTextLinesWithWidth(fn, effW, txt);
+                emitParaLines(fn, lineH, col, reLines, bounds, mClip, out.uoDl)
+            },
         },
     MeInteractive(_, _, measIW, hitKey, normSt, hovSt, curStyle, mMsg, cm) -> {
         let enabled = match mMsg { Some(_) -> true, None -> false };
@@ -1509,18 +1620,18 @@ verified def emitMeasured(
             if (n > 0) {
                 let totalGaps = if (n > 1) intToFloat(n - 1) * st.bsGap else 0.0;
                 let usedW = if (gTotal > 0.0 && remW > 0.0) inner.rw else minFloat(inner.rw, nonGrowSum + totalGaps);
-                let curX = cellNew(inner.rx + alignOffset(st.bsAlignX, inner.rw, usedW));
-                let c2 = cellNew(metas);
-                while (match cellGet(c2) { Nil -> false, _ -> true }) {
-                    match cellGet(c2) {
+                let curX = cell (inner.rx + alignOffset(st.bsAlignX, inner.rw, usedW));
+                let c2 = cell metas;
+                while (match @c2 { Nil -> false, _ -> true }) {
+                    match @c2 {
                         Cons((cm, mw, mh, gx, tier), r) -> {
-                            cellSet(c2, r);
+                            c2 <- r;
                             let rawCw =
                                 if (gx > 0.0) remW * (gx / gTotal)
                                 else if (tier == 0) mw * softScale
                                 else if (tier == 1) mw * fitScale
                                 else mw * fixedScale;
-                            let cx = cellGet(curX);
+                            let cx = @curX;
                             let cw = minFloat(rawCw, maxFloat(0.0, inner.rx + inner.rw - cx));
                             let stretchY = match st.bsAlignY {
                                 AlignStretch -> true,
@@ -1537,7 +1648,7 @@ verified def emitMeasured(
                                 };
                             let cy = inner.ry + alignOffset(st.bsAlignY, inner.rh, ch);
                             emitMeasured(cm, rect(cx, cy, cw, ch), nextClip, out);
-                            cellSet(curX, cx + cw + st.bsGap)
+                            curX <- cx + cw + st.bsGap
                         },
                         Nil -> (),
                     }
@@ -1564,75 +1675,75 @@ verified def emitMeasured(
             if (st.bsClip) pushClip(out.uoDl, inner) else ();
             let nextClip = if (st.bsClip) clipHitRect(inner, mClip) else mClip;
             if (match items { Nil -> false, _ -> true }) {
-                let linesRev: Cell (List (Float, Float, List (MeasuredEl msg, Float, Float))) = cellNew(Nil);
-                let curLineRev: Cell (List (MeasuredEl msg, Float, Float)) = cellNew(Nil);
-                let lineW = cellNew(0.0);
-                let lineH = cellNew(0.0);
-                let lineHasItem = cellNew(false);
-                let totalH = cellNew(0.0);
-                let lineCount = cellNew(0);
-                let cur = cellNew(items);
-                while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                    match cellGet(cur) {
+                let linesRev: Cell (List (Float, Float, List (MeasuredEl msg, Float, Float))) = cell Nil;
+                let curLineRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
+                let lineW = cell 0.0;
+                let lineH = cell 0.0;
+                let lineHasItem = cell false;
+                let totalH = cell 0.0;
+                let lineCount = cell 0;
+                let cur = cell items;
+                while (match @cur { Nil -> false, _ -> true }) {
+                    match @cur {
                         Cons((cm, cw0, mh), rest) -> {
                             let cw = minFloat(iw, cw0);
-                            let lw = cellGet(lineW);
-                            let lh = cellGet(lineH);
-                            if (cellGet(lineHasItem) && lw + st.bsGap + cw > iw) {
-                                cellSet(linesRev, Cons((lw, lh, listRev(cellGet(curLineRev))), cellGet(linesRev)));
-                                cellSet(totalH, cellGet(totalH) + lh + (if (cellGet(lineCount) > 0) rowGap else 0.0));
-                                cellSet(lineCount, cellGet(lineCount) + 1);
-                                cellSet(curLineRev, Cons((cm, cw, mh), Nil));
-                                cellSet(lineW, cw);
-                                cellSet(lineH, mh);
-                                cellSet(lineHasItem, true)
+                            let lw = @lineW;
+                            let lh = @lineH;
+                            if (@lineHasItem && lw + st.bsGap + cw > iw) {
+                                linesRev <- Cons((lw, lh, listRev(@curLineRev)), @linesRev);
+                                totalH <- @totalH + lh + (if (@lineCount > 0) rowGap else 0.0);
+                                lineCount <- @lineCount + 1;
+                                curLineRev <- Cons((cm, cw, mh), Nil);
+                                lineW <- cw;
+                                lineH <- mh;
+                                lineHasItem <- true
                             } else {
-                                cellSet(curLineRev, Cons((cm, cw, mh), cellGet(curLineRev)));
-                                cellSet(lineW, if (cellGet(lineHasItem)) lw + st.bsGap + cw else cw);
-                                if (mh > lh) cellSet(lineH, mh) else ();
-                                cellSet(lineHasItem, true)
+                                curLineRev <- Cons((cm, cw, mh), @curLineRev);
+                                lineW <- if (@lineHasItem) lw + st.bsGap + cw else cw;
+                                if (mh > lh) lineH <- mh else ();
+                                lineHasItem <- true
                             };
-                            cellSet(cur, rest)
+                            cur <- rest
                         },
                         Nil -> (),
                     }
                 };
-                let lastLineItems = listRev(cellGet(curLineRev));
-                let lastLw = cellGet(lineW);
-                let lastLh = cellGet(lineH);
-                cellSet(linesRev, Cons((lastLw, lastLh, lastLineItems), cellGet(linesRev)));
-                cellSet(totalH, cellGet(totalH) + lastLh + (if (cellGet(lineCount) > 0) rowGap else 0.0));
-                let lines = listRev(cellGet(linesRev));
+                let lastLineItems = listRev(@curLineRev);
+                let lastLw = @lineW;
+                let lastLh = @lineH;
+                linesRev <- Cons((lastLw, lastLh, lastLineItems), @linesRev);
+                totalH <- @totalH + lastLh + (if (@lineCount > 0) rowGap else 0.0);
+                let lines = listRev(@linesRev);
                 let startY = inner.ry + match st.bsAlignY {
                     AlignStretch -> 0.0,
-                    _ -> alignOffset(st.bsAlignY, inner.rh, cellGet(totalH)),
+                    _ -> alignOffset(st.bsAlignY, inner.rh, @totalH),
                 };
-                let curY = cellNew(startY);
-                let lCur = cellNew(lines);
-                while (match cellGet(lCur) { Nil -> false, _ -> true }) {
-                    match cellGet(lCur) {
+                let curY = cell startY;
+                let lCur = cell lines;
+                while (match @lCur { Nil -> false, _ -> true }) {
+                    match @lCur {
                         Cons((lw, lh, lineItems), lRest) -> {
-                            let lineY = cellGet(curY);
-                            let curX = cellNew(inner.rx + alignOffset(st.bsAlignX, inner.rw, lw));
-                            let iCur = cellNew(lineItems);
-                            while (match cellGet(iCur) { Nil -> false, _ -> true }) {
-                                match cellGet(iCur) {
+                            let lineY = @curY;
+                            let curX = cell (inner.rx + alignOffset(st.bsAlignX, inner.rw, lw));
+                            let iCur = cell lineItems;
+                            while (match @iCur { Nil -> false, _ -> true }) {
+                                match @iCur {
                                     Cons((cm, cw, mh), iRest) -> {
                                         let ch = match st.bsAlignY {
                                             AlignStretch -> lh,
                                             _ -> if (measuredGrowY(cm) > 0.0) lh else minFloat(lh, mh),
                                         };
                                         let cy = lineY + alignOffset(st.bsAlignY, lh, ch);
-                                        let cx = cellGet(curX);
+                                        let cx = @curX;
                                         emitMeasured(cm, rect(cx, cy, cw, ch), nextClip, out);
-                                        cellSet(curX, cx + cw + st.bsGap);
-                                        cellSet(iCur, iRest)
+                                        curX <- cx + cw + st.bsGap;
+                                        iCur <- iRest
                                     },
                                     Nil -> (),
                                 }
                             };
-                            cellSet(curY, lineY + lh + rowGap);
-                            cellSet(lCur, lRest)
+                            curY <- lineY + lh + rowGap;
+                            lCur <- lRest
                         },
                         Nil -> (),
                     }
@@ -1662,13 +1773,13 @@ verified def emitMeasured(
                 let totalGaps = if (n > 1) intToFloat(n - 1) * st.bsGap else 0.0;
                 let remH = maxFloat(0.0, inner.rh - fixedSum - totalGaps);
                 let usedH = if (gTotal > 0.0) inner.rh else minFloat(inner.rh, fixedSum + totalGaps);
-                let curY = cellNew(inner.ry + alignOffset(st.bsAlignY, inner.rh, usedH));
-                let c2 = cellNew(items);
-                while (match cellGet(c2) { Nil -> false, _ -> true }) {
-                    match cellGet(c2) {
+                let curY = cell (inner.ry + alignOffset(st.bsAlignY, inner.rh, usedH));
+                let c2 = cell items;
+                while (match @c2 { Nil -> false, _ -> true }) {
+                    match @c2 {
                         Cons((cm, mw, mh, gy), r) -> {
                             let ch = if (gy > 0.0) remH * (gy / gTotal) else mh;
-                            let cy = cellGet(curY);
+                            let cy = @curY;
                             let inClipY = match nextClip {
                                 None -> true,
                                 Some(cr) -> cy + ch + 24.0 >= cr.ry && cy - 24.0 <= cr.ry + cr.rh,
@@ -1681,8 +1792,8 @@ verified def emitMeasured(
                                 let cx = inner.rx + alignOffset(st.bsAlignX, inner.rw, cw);
                                 emitMeasured(cm, rect(cx, cy, cw, ch), nextClip, out)
                             } else ();
-                            cellSet(curY, cy + ch + st.bsGap);
-                            cellSet(c2, r)
+                            curY <- cy + ch + st.bsGap;
+                            c2 <- r
                         },
                         Nil -> (),
                     }
@@ -1704,16 +1815,16 @@ verified def emitMeasured(
             emitBoxBackground(out.uoDl, st, bounds);
             if (st.bsClip) pushClip(out.uoDl, inner) else ();
             let nextClip = if (st.bsClip) clipHitRect(inner, mClip) else mClip;
-            let cur = cellNew(items);
-            while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                match cellGet(cur) {
+            let cur = cell items;
+            while (match @cur { Nil -> false, _ -> true }) {
+                match @cur {
                     Cons((cm, mw, mh), r) -> {
                         let cw = if (measuredGrowX(cm) > 0.0) inner.rw else minFloat(inner.rw, mw);
                         let ch = if (measuredGrowY(cm) > 0.0) inner.rh else minFloat(inner.rh, mh);
                         let cx = inner.rx + alignOffset(st.bsAlignX, inner.rw, cw);
                         let cy = inner.ry + alignOffset(st.bsAlignY, inner.rh, ch);
                         emitMeasured(cm, rect(cx, cy, cw, ch), nextClip, out);
-                        cellSet(cur, r)
+                        cur <- r
                     },
                     Nil -> (),
                 }
@@ -1765,7 +1876,7 @@ verified def emitMeasured(
             } else ();
             popClip(out.uoDl)
         } else {
-            let cm2 = measureTree(measuredOrigEl(cm), contentW, 999999.0);
+            let cm2 = measureTreeAxes(measuredOrigEl(cm), contentW, 999999.0, false, true);
             let (_, ch2) = measuredDims(cm2);
             emitMeasured(MeScroll(0.0, 0.0, contentW, scrollId, stickDefault, st, cm2, ch2), bounds, mClip, out)
         }
@@ -1788,7 +1899,7 @@ verified def emitMeasured(
             } else ()
         },
         ElParagraph(fn, lineH, col, txt) -> {
-            let lines = wrapTextLines(fn, bounds.rw, txt);
+            let (lines, _) = wrapTextLinesWithWidth(fn, bounds.rw, txt);
             emitParaLines(fn, lineH, col, lines, bounds, mClip, out.uoDl)
         },
         ElProgressBar(st, ratio, trail, c1, c2, tc, trk, lbl) -> {
@@ -1847,7 +1958,7 @@ verified def emitMeasured(
             let effSt = if (focused) border(1.6, focusBdCol)(st) else st;
             emitBoxBackground(out.uoDl, effSt, bounds);
             if (focused) {
-                cellSet(out.uoActiveIme, Some((inpId, val, bounds)));
+                out.uoActiveIme <- Some((inpId, val, bounds));
                 emitImeInput(out.uoDl, inpId, val, placeholder, bounds, st.bsPadL, fn, textCol, phCol, focusBdCol)
             } else {
                 let inner = rect(
@@ -1879,12 +1990,12 @@ verified def emitMeasured(
             let stageClip = clipHitRect(inner, mClip);
             let customHits = renderFn(inner, out.uoCtx.ufPointer, out.uoDl);
             popClip(out.uoDl);
-            let cur = cellNew(customHits);
-            while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                match cellGet(cur) {
+            let cur = cell customHits;
+            while (match @cur { Nil -> false, _ -> true }) {
+                match @cur {
                     Cons(ch, rest) -> {
                         pushClippedHit(out.uoHits, stageClip, ch.chRect, ch.chKey, ch.chCursor, ActClick(ch.chMsg));
-                        cellSet(cur, rest)
+                        cur <- rest
                     },
                     Nil -> (),
                 }
@@ -1910,12 +2021,12 @@ verified def emitMeasured(
             };
             let customHits = renderFn(inner, out.uoCtx.ufPointer, out.uoCtx.ufHoveredKey, out.uoDl);
             popClip(out.uoDl);
-            let cur = cellNew(customHits);
-            while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                match cellGet(cur) {
+            let cur = cell customHits;
+            while (match @cur { Nil -> false, _ -> true }) {
+                match @cur {
                     Cons(ch, rest) -> {
                         pushClippedHit(out.uoHits, stageClip, ch.chRect, ch.chKey, ch.chCursor, ActClick(ch.chMsg));
-                        cellSet(cur, rest)
+                        cur <- rest
                     },
                     Nil -> (),
                 }
@@ -1924,9 +2035,11 @@ verified def emitMeasured(
         ElBox(st, child) -> {
             let innerW = bounds.rw - st.bsPadL - st.bsPadR;
             let innerH = bounds.rh - st.bsPadT - st.bsPadB;
+            let needW = !isStretchOrGrowX(st, child);
+            let needH = !isStretchOrGrowY(st, child);
             let cm =
-                if (isStretchOrGrowX(st, child) && isStretchOrGrowY(st, child)) MePlain(0.0, 0.0, child)
-                else measureTree(child, innerW, innerH);
+                if (!needW && !needH) MePlain(0.0, 0.0, child)
+                else measureTreeAxes(child, innerW, innerH, needW, needH);
             emitMeasured(MeBox(0.0, 0.0, innerW, st, cm), bounds, mClip, out)
         },
         ElRow(st, children) -> {
@@ -1938,39 +2051,41 @@ verified def emitMeasured(
                 emitMeasured(MeRow(0.0, 0.0, innerW, st, Nil, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0), bounds, mClip, out)
             } else {
                 let totalGaps = if (n > 1) intToFloat(n - 1) * st.bsGap else 0.0;
-                let softSum = cellNew(0.0);
-                let fitSum = cellNew(0.0);
-                let fixedSum = cellNew(0.0);
-                let growSum = cellNew(0.0);
-                let measuredRev: Cell (List (MeasuredEl msg, Float, Float, Float, Int)) = cellNew(Nil);
-                let c1 = cellNew(vis);
-                while (match cellGet(c1) { Nil -> false, _ -> true }) {
-                    match cellGet(c1) {
+                let softSum = cell 0.0;
+                let fitSum = cell 0.0;
+                let fixedSum = cell 0.0;
+                let growSum = cell 0.0;
+                let measuredRev: Cell (List (MeasuredEl msg, Float, Float, Float, Int)) = cell Nil;
+                let c1 = cell vis;
+                while (match @c1 { Nil -> false, _ -> true }) {
+                    match @c1 {
                         Cons(chEl, r) -> {
                             let gx = elementGrowX(chEl);
                             let tier = if (gx > 0.0) 3 else rowShrinkTier(chEl);
+                            let cNeedW = gx <= 0.0;
+                            let cNeedH = !isStretchOrGrowY(st, chEl);
                             let (cm, mw, mh) =
-                                if (gx > 0.0 && isStretchOrGrowY(st, chEl)) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
+                                if (!cNeedW && !cNeedH) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
                                 else {
-                                    let m = measureTree(chEl, innerW, innerH);
+                                    let m = measureTreeAxes(chEl, innerW, innerH, cNeedW, cNeedH);
                                     let (w, h) = measuredDims(m);
                                     (m, w, h)
                                 };
-                            if (gx > 0.0) cellSet(growSum, cellGet(growSum) + gx)
-                            else if (tier == 0) cellSet(softSum, cellGet(softSum) + mw)
-                            else if (tier == 1) cellSet(fitSum, cellGet(fitSum) + mw)
-                            else cellSet(fixedSum, cellGet(fixedSum) + mw);
-                            cellSet(measuredRev, Cons((cm, mw, mh, gx, tier), cellGet(measuredRev)));
-                            cellSet(c1, r)
+                            if (gx > 0.0) growSum <- @growSum + gx
+                            else if (tier == 0) softSum <- @softSum + mw
+                            else if (tier == 1) fitSum <- @fitSum + mw
+                            else fixedSum <- @fixedSum + mw;
+                            measuredRev <- Cons((cm, mw, mh, gx, tier), @measuredRev);
+                            c1 <- r
                         },
                         Nil -> (),
                     }
                 };
-                let (softScale, fitScale, fixedScale, remW) = computeRowScales(cellGet(softSum), cellGet(fitSum), cellGet(fixedSum), totalGaps, innerW);
-                let totalNonGrow = cellGet(softSum) + cellGet(fitSum) + cellGet(fixedSum);
-                let gTotal = cellGet(growSum);
+                let (softScale, fitScale, fixedScale, remW) = computeRowScales(@softSum, @fitSum, @fixedSum, totalGaps, innerW);
+                let totalNonGrow = @softSum + @fitSum + @fixedSum;
+                let gTotal = @growSum;
                 emitMeasured(
-                    MeRow(0.0, 0.0, innerW, st, listRev(cellGet(measuredRev)), softScale, fitScale, fixedScale, remW, gTotal, totalNonGrow),
+                    MeRow(0.0, 0.0, innerW, st, listRev(@measuredRev), softScale, fitScale, fixedScale, remW, gTotal, totalNonGrow),
                     bounds, mClip, out
                 )
             }
@@ -1979,158 +2094,241 @@ verified def emitMeasured(
             let iw = maxFloat(1.0, bounds.rw - st.bsPadL - st.bsPadR);
             let ih = bounds.rh - st.bsPadT - st.bsPadB;
             let vis = filterVisible(children);
-            let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cellNew(Nil);
-            let cur = cellNew(vis);
-            while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                match cellGet(cur) {
+            let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
+            let cur = cell vis;
+            while (match @cur { Nil -> false, _ -> true }) {
+                match @cur {
                     Cons(chEl, rest) -> {
                         let cm = measureTree(chEl, iw, ih);
                         let (cw, mh) = measuredDims(cm);
-                        cellSet(itemsRev, Cons((cm, cw, mh), cellGet(itemsRev)));
-                        cellSet(cur, rest)
+                        itemsRev <- Cons((cm, cw, mh), @itemsRev);
+                        cur <- rest
                     },
                     Nil -> (),
                 }
             };
-            emitMeasured(MeWrapRow(0.0, 0.0, iw, st, rowGap, listRev(cellGet(itemsRev))), bounds, mClip, out)
+            emitMeasured(MeWrapRow(0.0, 0.0, iw, st, rowGap, listRev(@itemsRev)), bounds, mClip, out)
         },
         ElCol(st, children) -> {
             let innerW = bounds.rw - st.bsPadL - st.bsPadR;
             let innerH = bounds.rh - st.bsPadT - st.bsPadB;
             let vis = filterVisible(children);
-            let fixedSum = cellNew(0.0);
-            let growSum = cellNew(0.0);
-            let measuredRev: Cell (List (MeasuredEl msg, Float, Float, Float)) = cellNew(Nil);
-            let c1 = cellNew(vis);
-            while (match cellGet(c1) { Nil -> false, _ -> true }) {
-                match cellGet(c1) {
+            let fixedSum = cell 0.0;
+            let growSum = cell 0.0;
+            let measuredRev: Cell (List (MeasuredEl msg, Float, Float, Float)) = cell Nil;
+            let c1 = cell vis;
+            while (match @c1 { Nil -> false, _ -> true }) {
+                match @c1 {
                     Cons(chEl, r) -> {
                         let gy = elementGrowY(chEl);
+                        let cNeedW = !isStretchOrGrowX(st, chEl);
+                        let cNeedH = gy <= 0.0;
                         let (cm, mw, mh) =
-                            if (gy > 0.0 && isStretchOrGrowX(st, chEl)) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
+                            if (!cNeedW && !cNeedH) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
                             else {
-                                let m = measureTree(chEl, innerW, innerH);
+                                let m = measureTreeAxes(chEl, innerW, innerH, cNeedW, cNeedH);
                                 let (w, h) = measuredDims(m);
                                 (m, w, h)
                             };
-                        if (gy > 0.0) cellSet(growSum, cellGet(growSum) + gy)
-                        else cellSet(fixedSum, cellGet(fixedSum) + mh);
-                        cellSet(measuredRev, Cons((cm, mw, mh, gy), cellGet(measuredRev)));
-                        cellSet(c1, r)
+                        if (gy > 0.0) growSum <- @growSum + gy
+                        else fixedSum <- @fixedSum + mh;
+                        measuredRev <- Cons((cm, mw, mh, gy), @measuredRev);
+                        c1 <- r
                     },
                     Nil -> (),
                 }
             };
-            emitMeasured(MeCol(0.0, 0.0, innerW, st, listRev(cellGet(measuredRev)), cellGet(fixedSum), cellGet(growSum)), bounds, mClip, out)
+            emitMeasured(MeCol(0.0, 0.0, innerW, st, listRev(@measuredRev), @fixedSum, @growSum), bounds, mClip, out)
         },
         ElZStack(st, children) -> {
             let innerW = bounds.rw - st.bsPadL - st.bsPadR;
             let innerH = bounds.rh - st.bsPadT - st.bsPadB;
-            let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cellNew(Nil);
-            let cur = cellNew(filterVisible(children));
-            while (match cellGet(cur) { Nil -> false, _ -> true }) {
-                match cellGet(cur) {
+            let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
+            let cur = cell filterVisible(children);
+            while (match @cur { Nil -> false, _ -> true }) {
+                match @cur {
                     Cons(chEl, r) -> {
+                        let cNeedW = elementGrowX(chEl) <= 0.0;
+                        let cNeedH = elementGrowY(chEl) <= 0.0;
                         let (cm, mw, mh) =
-                            if (elementGrowX(chEl) > 0.0 && elementGrowY(chEl) > 0.0) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
+                            if (!cNeedW && !cNeedH) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
                             else {
-                                let m = measureTree(chEl, innerW, innerH);
+                                let m = measureTreeAxes(chEl, innerW, innerH, cNeedW, cNeedH);
                                 let (w, h) = measuredDims(m);
                                 (m, w, h)
                             };
-                        cellSet(itemsRev, Cons((cm, mw, mh), cellGet(itemsRev)));
-                        cellSet(cur, r)
+                        itemsRev <- Cons((cm, mw, mh), @itemsRev);
+                        cur <- r
                     },
                     Nil -> (),
                 }
             };
-            emitMeasured(MeZStack(0.0, 0.0, innerW, st, listRev(cellGet(itemsRev))), bounds, mClip, out)
+            emitMeasured(MeZStack(0.0, 0.0, innerW, st, listRev(@itemsRev)), bounds, mClip, out)
         },
         ElScroll(scrollId, stickDefault, st, child) -> {
             let contentW = maxFloat(0.0, (bounds.rw - st.bsPadL - st.bsPadR) - 8.0);
-            let cm = measureTree(child, contentW, 999999.0);
+            let cm = measureTreeAxes(child, contentW, 999999.0, false, true);
             let (_, contentH) = measuredDims(cm);
             emitMeasured(MeScroll(0.0, 0.0, contentW, scrollId, stickDefault, st, cm, contentH), bounds, mClip, out)
         },
     },
 }
 
-pub verified def renderUiRoot(rootEl: Element msg, ctx: UiFrameCtx, dl: DrawList): UiRenderOutput msg = {
+/// Render UI tree directly into caller-owned reusable `Vec` buffers (zero `vecToList` allocation per frame).
+pub verified def renderUiRootInto(
+    rootEl: Element msg,
+    ctx: UiFrameCtx,
+    dl: DrawList,
+    hits: Vec (PlacedHitbox msg),
+    scrolls: Vec PlacedScroll,
+    drags: Vec (PlacedDrag msg),
+    wheels: Vec (PlacedWheel msg)
+): Option (String, String, Rect) = {
+    vecClear(hits);
+    vecClear(scrolls);
+    vecClear(drags);
+    vecClear(wheels);
     let out = MkUiEmitOut {
         uoCtx: ctx,
         uoDl: dl,
-        uoHits: vecNew(),
-        uoScrolls: vecNew(),
-        uoDrags: vecNew(),
-        uoWheels: vecNew(),
-        uoActiveIme: cellNew(None),
+        uoHits: hits,
+        uoScrolls: scrolls,
+        uoDrags: drags,
+        uoWheels: wheels,
+        uoActiveIme: cell None,
     };
     emitMeasured(MePlain(0.0, 0.0, rootEl), ctx.ufViewport, Some(ctx.ufViewport), out);
+    @out.uoActiveIme
+}
+
+pub verified def renderUiRoot(rootEl: Element msg, ctx: UiFrameCtx, dl: DrawList): UiRenderOutput msg = {
+    let hits = vecNew();
+    let scrolls = vecNew();
+    let drags = vecNew();
+    let wheels = vecNew();
+    let activeIme = renderUiRootInto(rootEl, ctx, dl, hits, scrolls, drags, wheels);
     MkUiRenderOutput {
-        urHits: vecToList(out.uoHits),
-        urScrolls: vecToList(out.uoScrolls),
-        urDrags: vecToList(out.uoDrags),
-        urWheels: vecToList(out.uoWheels),
-        urActiveIme: cellGet(out.uoActiveIme),
+        urHits: vecToList(hits),
+        urScrolls: vecToList(scrolls),
+        urDrags: vecToList(drags),
+        urWheels: vecToList(wheels),
+        urActiveIme: activeIme,
     }
 }
 
+/// Top-most (reverse-order) early-exit hitbox test over a reusable `Vec`.
+pub verified def hitTestUiVec(hits: Vec (PlacedHitbox msg), x: Float, y: Float): Option (PlacedHitbox msg) = {
+    let i = cell (vecLen(hits) - 1);
+    let found: Cell (Option (PlacedHitbox msg)) = cell None;
+    while (@i >= 0 && match @found { None -> true, Some(_) -> false }) {
+        let idx = @i;
+        match vecGet(hits, idx) {
+            Some(hb) -> if (rectContains(hb.phRect, x, y)) found <- Some(hb) else (),
+            None -> (),
+        };
+        i <- idx - 1
+    };
+    @found
+}
+
+pub verified def findScrollZoneAtVec(scrolls: Vec PlacedScroll, x: Float, y: Float): Option PlacedScroll = {
+    let i = cell (vecLen(scrolls) - 1);
+    let found: Cell (Option PlacedScroll) = cell None;
+    while (@i >= 0 && match @found { None -> true, Some(_) -> false }) {
+        let idx = @i;
+        match vecGet(scrolls, idx) {
+            Some(sz) -> if (rectContains(sz.psRect, x, y)) found <- Some(sz) else (),
+            None -> (),
+        };
+        i <- idx - 1
+    };
+    @found
+}
+
+pub verified def findDragZoneAtVec(drags: Vec (PlacedDrag msg), x: Float, y: Float): Option (PlacedDrag msg) = {
+    let i = cell (vecLen(drags) - 1);
+    let found: Cell (Option (PlacedDrag msg)) = cell None;
+    while (@i >= 0 && match @found { None -> true, Some(_) -> false }) {
+        let idx = @i;
+        match vecGet(drags, idx) {
+            Some(dz) -> if (rectContains(dz.pdRect, x, y)) found <- Some(dz) else (),
+            None -> (),
+        };
+        i <- idx - 1
+    };
+    @found
+}
+
+pub verified def findWheelZoneAtVec(wheels: Vec (PlacedWheel msg), x: Float, y: Float): Option (PlacedWheel msg) = {
+    let i = cell (vecLen(wheels) - 1);
+    let found: Cell (Option (PlacedWheel msg)) = cell None;
+    while (@i >= 0 && match @found { None -> true, Some(_) -> false }) {
+        let idx = @i;
+        match vecGet(wheels, idx) {
+            Some(wz) -> if (rectContains(wz.pwRect, x, y)) found <- Some(wz) else (),
+            None -> (),
+        };
+        i <- idx - 1
+    };
+    @found
+}
+
 pub verified def hitTestUi(hits: List (PlacedHitbox msg), x: Float, y: Float): Option (PlacedHitbox msg) = {
-    let cur = cellNew(hits);
-    let found: Cell (Option (PlacedHitbox msg)) = cellNew(None);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
+    let cur = cell hits;
+    let found: Cell (Option (PlacedHitbox msg)) = cell None;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
             Cons(hb, rest) -> {
-                if (rectContains(hb.phRect, x, y)) cellSet(found, Some(hb)) else ();
-                cellSet(cur, rest)
+                if (rectContains(hb.phRect, x, y)) found <- Some(hb) else ();
+                cur <- rest
             },
             Nil -> (),
         }
     };
-    cellGet(found)
+    @found
 }
 
 pub verified def findScrollZoneAt(scrolls: List PlacedScroll, x: Float, y: Float): Option PlacedScroll = {
-    let cur = cellNew(scrolls);
-    let found: Cell (Option PlacedScroll) = cellNew(None);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
+    let cur = cell scrolls;
+    let found: Cell (Option PlacedScroll) = cell None;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
             Cons(sz, rest) -> {
-                if (rectContains(sz.psRect, x, y)) cellSet(found, Some(sz)) else ();
-                cellSet(cur, rest)
+                if (rectContains(sz.psRect, x, y)) found <- Some(sz) else ();
+                cur <- rest
             },
             Nil -> (),
         }
     };
-    cellGet(found)
+    @found
 }
 
 pub verified def findDragZoneAt(drags: List (PlacedDrag msg), x: Float, y: Float): Option (PlacedDrag msg) = {
-    let cur = cellNew(drags);
-    let found: Cell (Option (PlacedDrag msg)) = cellNew(None);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
+    let cur = cell drags;
+    let found: Cell (Option (PlacedDrag msg)) = cell None;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
             Cons(dz, rest) -> {
-                if (rectContains(dz.pdRect, x, y)) cellSet(found, Some(dz)) else ();
-                cellSet(cur, rest)
+                if (rectContains(dz.pdRect, x, y)) found <- Some(dz) else ();
+                cur <- rest
             },
             Nil -> (),
         }
     };
-    cellGet(found)
+    @found
 }
 
 pub verified def findWheelZoneAt(wheels: List (PlacedWheel msg), x: Float, y: Float): Option (PlacedWheel msg) = {
-    let cur = cellNew(wheels);
-    let found: Cell (Option (PlacedWheel msg)) = cellNew(None);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
+    let cur = cell wheels;
+    let found: Cell (Option (PlacedWheel msg)) = cell None;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
             Cons(wz, rest) -> {
-                if (rectContains(wz.pwRect, x, y)) cellSet(found, Some(wz)) else ();
-                cellSet(cur, rest)
+                if (rectContains(wz.pwRect, x, y)) found <- Some(wz) else ();
+                cur <- rest
             },
             Nil -> (),
         }
     };
-    cellGet(found)
+    @found
 }

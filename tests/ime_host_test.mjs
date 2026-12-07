@@ -309,7 +309,7 @@ for (const ch of ["H", "e", "l", "l", "o"]) {
 assert.equal(imeInput.value, "Hello", "sequential typing must produce Hello, not elloH");
 assert.equal(imeInput.selectionStart, 5, "caret must stay at end (5) after sequential typing");
 
-// 10. P0 regression: compositionend("你好") + repaintCachedFrame() must NOT revert to "ni"
+// 10. P0/P1 regression: compositionend("你好") + repaintCachedFrame() + canvas resize MUST NOT revert to "ni"
 emitImeFrame("note-input", "ni", 8);
 imeInput.dispatchEvent("compositionstart");
 imeInput.value = "ni";
@@ -318,6 +318,13 @@ imeInput.value = "你好";
 imeInput.setSelectionRange(2, 2);
 imeInput.dispatchEvent("compositionend");
 assert.equal(imeInput.value, "你好", "compositionend must keep 你好 and not revert to stale snapshot ni");
+fillTextCalls.length = 0;
+globalThis.window.devicePixelRatio = 1.5;
+globalThis.window.dispatchEvent("resize");
+assert.equal(canvas.width, 1440, "resize must actually reallocate canvas backing store");
+assert.ok(fillTextCalls.length > 0, "resize must actually run forced cached repaint");
+assert.equal(imeInput.value, "你好", "canvas resize forced repaint before next app present must NOT overwrite committed 你好 with stale ni");
+assert.equal(imeInput.selectionStart, 2, "canvas resize forced repaint must preserve live IME caret position");
 capturedEnv.imports.crema_host_blur_ime();
 
 // 11. Relative wasmUrl resolution (bare "studio.wasm" & "./studio.wasm" against document.baseURI, no options.module)
@@ -409,4 +416,160 @@ assert.deepEqual(
   "string exports + step on instance A must stay isolated from instance B"
 );
 
-console.log("  [PASS] crema.js IME, relative URL lookup & multi-instance canvas isolation verified");
+// 13. Persistent delta string table protocol (strCount < 0): reset, steady -1, incremental append & legacy compat
+{
+  function makeTextWord(strIdx, x = 10, y = 20) {
+    const words = new BigInt64Array(5);
+    const i32 = new Int32Array(words.buffer, words.byteOffset, 10);
+    const f64 = new Float64Array(words.buffer, words.byteOffset, 5);
+    i32[0] = 8; // OP_TEXT
+    i32[1] = strIdx;
+    f64[1] = x;
+    f64[2] = y;
+    f64[3] = 14;
+    i32[8] = 5; // weight 500
+    i32[9] = 0x112233ff | 0;
+    return words;
+  }
+
+  // Frame 1: reset=1, delta=2 => code = (2 << 1) | 1 = 5 => strCount = -6
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(1), 5, ["Alpha", "Beta"], -6);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "Beta", "persistent delta reset+2 must resolve index 1 to Beta");
+
+  // Frame 2: reset=0, delta=0 => strCount = -1 (0 strings transferred)
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(0), 5, [], -1);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "Alpha", "steady persistent delta (-1) must resolve index 0 to Alpha");
+
+  // Frame 3: reset=0, delta=1 => code = (1 << 1) | 0 = 2 => strCount = -3 (appends index 2)
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(2), 5, ["Gamma"], -3);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "Gamma", "incremental persistent delta (-3) must append and resolve index 2 to Gamma");
+
+  // Frame 4: legacy strCount >= 0 replaces active table and clears persistent state cleanly
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(0), 5, ["LegacyOnly"], 1);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "LegacyOnly", "legacy strCount>=0 must continue to resolve frame-local strings");
+
+  // Frame 5: steady -1 after legacy frame must NOT reuse stale pre-legacy persistent strings
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(0), 5, [], -1);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "", "steady -1 after legacy frame must see cleared persistent table");
+
+  // Frame 6: font size key must NOT wrap at 204.8px (14px vs 218.8px)
+  const makeSizedText = (sz) => {
+    const words = new BigInt64Array(5);
+    const i32 = new Int32Array(words.buffer, words.byteOffset, 10);
+    const f64 = new Float64Array(words.buffer, words.byteOffset, 5);
+    i32[0] = 8; i32[1] = 0;
+    f64[1] = 10; f64[2] = 20; f64[3] = sz;
+    i32[8] = 5; i32[9] = 0x112233ff | 0;
+    return words;
+  };
+  capturedEnv.imports.crema_host_present(makeSizedText(14), 5, ["Small"], 1);
+  const smallFont = ctx2d.font;
+  capturedEnv.imports.crema_host_present(makeSizedText(218.8), 5, ["Huge"], 1);
+  const hugeFont = ctx2d.font;
+  assert.ok(smallFont.includes("14px") && hugeFont.includes("218.8px"), "font cache key must not wrap/collide at 204.8px");
+
+  // Frame 7: fractional font sizes (14.01px vs 14.04px) must preserve exact fontSize without 0.1px quantization
+  capturedEnv.imports.crema_host_present(makeSizedText(14.01), 5, ["F1"], 1);
+  const f1401 = ctx2d.font;
+  capturedEnv.imports.crema_host_present(makeSizedText(14.04), 5, ["F2"], 1);
+  const f1404 = ctx2d.font;
+  assert.ok(f1401.includes("14.01px") && f1404.includes("14.04px"), "font cache key must preserve exact fractional font size");
+}
+
+// 14. Backward-compatibility check: default studio.wasm (envHost) sends strCount >= 0 so old v0.5 hosts work on frame 1
+{
+  const seenCounts = [];
+  const legacyEnv = {
+    crema_host_present(_w, _wc, _s, sc) { seenCounts.push(sc); },
+    crema_host_set_cursor() {},
+    crema_host_focus_ime() {},
+    crema_host_blur_ime() {},
+  };
+  const legacyInst = await studioMod.instantiate(fs.readFileSync(wasmPath), { env: legacyEnv });
+  const ex = legacyInst.exports;
+  ex.crema_init(960, 640);
+  ex.crema_step_frame(16.6, 960, 640);
+  assert.ok(seenCounts.length >= 1 && seenCounts.every((c) => c >= 0), "default envHost() must emit non-negative strCount for old host compatibility");
+}
+
+// 15. Multi-instance keyboard ownership: mounting A, B, C then destroying active C must hand ownership to B alone (never both A and B)
+{
+  const counts = { a: 0, b: 0, c: 0 };
+  const mkMockMod = (tag) => ({
+    instantiate: async (_bytes, { env }) => ({
+      exports: {
+        crema_init() {},
+        crema_step_frame() {
+          const w = new BigInt64Array(3);
+          const i32 = new Int32Array(w.buffer);
+          i32[0] = 1; i32[2] = 0xffffffff | 0; i32[3] = 0xffffffff | 0; i32[4] = 0xffffffff | 0;
+          env.crema_host_present(w, 3, [], 0);
+          return 1;
+        },
+        crema_key_down() { counts[tag]++; },
+      },
+    }),
+  });
+  const mA = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkMockMod("a"), wasmBytes: new Uint8Array([0]) });
+  const mB = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkMockMod("b"), wasmBytes: new Uint8Array([0]) });
+  const mC = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkMockMod("c"), wasmBytes: new Uint8Array([0]) });
+  mC.destroy();
+  assert.equal(globalThis.window.__crema, mB, "destroying active C must restore window.__crema to previous active B");
+  globalThis.window.dispatchEvent("keydown", { key: "j", metaKey: false, ctrlKey: false, altKey: false });
+  assert.deepEqual(counts, { a: 0, b: 1, c: 0 }, "after destroying active C, only previous focused owner B may receive keydown");
+  mA.destroy();
+  mB.destroy();
+
+  // 15b. Failed mount of B in beforeInit / onAfterFrame / onReady must leave A owning keyboard & window.__crema without re-clicking A
+  const failCounts = { a: 0, b: 0 };
+  const mkFailMod = (tag) => ({
+    instantiate: async (_bytes, { env }) => ({
+      exports: {
+        crema_init() {},
+        crema_step_frame() {
+          const w = new BigInt64Array(3);
+          const i32 = new Int32Array(w.buffer);
+          i32[0] = 1; i32[2] = 0xffffffff | 0; i32[3] = 0xffffffff | 0; i32[4] = 0xffffffff | 0;
+          env.crema_host_present(w, 3, [], 0);
+          return 1;
+        },
+        crema_key_down() { failCounts[tag]++; },
+      },
+    }),
+  });
+  const ownerA = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkFailMod("a"), wasmBytes: new Uint8Array([0]) });
+  for (const hookName of ["beforeInit", "onAfterFrame", "onReady"]) {
+    let threw = false;
+    try {
+      await mountCremaApp({
+        canvas: makeFreshCanvas(),
+        imeInput: null,
+        module: mkFailMod("b"),
+        wasmBytes: new Uint8Array([0]),
+        [hookName]() { throw new Error(`fail in ${hookName}`); },
+      });
+    } catch (_) {
+      threw = true;
+    }
+    assert.ok(threw, `B failing in ${hookName} must reject`);
+    assert.equal(globalThis.window.__crema, ownerA, `after B fails in ${hookName}, window.__crema must remain ownerA`);
+    const prevA = failCounts.a;
+    globalThis.window.dispatchEvent("keydown", { key: "k", metaKey: false, ctrlKey: false, altKey: false });
+    assert.equal(failCounts.a, prevA + 1, `after B fails in ${hookName}, ownerA must immediately receive next keydown without re-click`);
+    assert.equal(failCounts.b, 0, `failed B (${hookName}) must never receive keydown`);
+  }
+  ownerA.destroy();
+}
+
+// 16. Idempotent destroy() releases listeners & rAF cleanly
+appA.destroy();
+appA.destroy();
+appB.destroy();
+bareApp.destroy();
+
+console.log("  [PASS] crema.js IME, persistent delta strings, legacy host compat, destroy & multi-instance isolation verified");
