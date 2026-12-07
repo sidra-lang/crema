@@ -2265,6 +2265,7 @@ export async function mountCremaApp(options = {}) {
     renderCanvas = canvas;
   };
 
+  try {
   const createGlRenderer = (targetCanvas) => {
     const gl = targetCanvas.getContext("webgl2", glAttrs);
     if (!gl || typeof gl.createProgram !== "function" || typeof gl.drawArraysInstanced !== "function") {
@@ -2371,7 +2372,6 @@ export async function mountCremaApp(options = {}) {
     return false;
   };
 
-  try {
   if (options.renderer !== "2d" && canvas && typeof canvas.getContext === "function" && probeWebGL2Shaders()) {
     try {
       glRenderer = createGlRenderer(canvas);
