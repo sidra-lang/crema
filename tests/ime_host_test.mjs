@@ -519,10 +519,51 @@ assert.deepEqual(
   const mB = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkMockMod("b"), wasmBytes: new Uint8Array([0]) });
   const mC = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkMockMod("c"), wasmBytes: new Uint8Array([0]) });
   mC.destroy();
+  assert.equal(globalThis.window.__crema, mB, "destroying active C must restore window.__crema to previous active B");
   globalThis.window.dispatchEvent("keydown", { key: "j", metaKey: false, ctrlKey: false, altKey: false });
   assert.deepEqual(counts, { a: 0, b: 1, c: 0 }, "after destroying active C, only previous focused owner B may receive keydown");
   mA.destroy();
   mB.destroy();
+
+  // 15b. Failed mount of B in beforeInit / onAfterFrame / onReady must leave A owning keyboard & window.__crema without re-clicking A
+  const failCounts = { a: 0, b: 0 };
+  const mkFailMod = (tag) => ({
+    instantiate: async (_bytes, { env }) => ({
+      exports: {
+        crema_init() {},
+        crema_step_frame() {
+          const w = new BigInt64Array(3);
+          const i32 = new Int32Array(w.buffer);
+          i32[0] = 1; i32[2] = 0xffffffff | 0; i32[3] = 0xffffffff | 0; i32[4] = 0xffffffff | 0;
+          env.crema_host_present(w, 3, [], 0);
+          return 1;
+        },
+        crema_key_down() { failCounts[tag]++; },
+      },
+    }),
+  });
+  const ownerA = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkFailMod("a"), wasmBytes: new Uint8Array([0]) });
+  for (const hookName of ["beforeInit", "onAfterFrame", "onReady"]) {
+    let threw = false;
+    try {
+      await mountCremaApp({
+        canvas: makeFreshCanvas(),
+        imeInput: null,
+        module: mkFailMod("b"),
+        wasmBytes: new Uint8Array([0]),
+        [hookName]() { throw new Error(`fail in ${hookName}`); },
+      });
+    } catch (_) {
+      threw = true;
+    }
+    assert.ok(threw, `B failing in ${hookName} must reject`);
+    assert.equal(globalThis.window.__crema, ownerA, `after B fails in ${hookName}, window.__crema must remain ownerA`);
+    const prevA = failCounts.a;
+    globalThis.window.dispatchEvent("keydown", { key: "k", metaKey: false, ctrlKey: false, altKey: false });
+    assert.equal(failCounts.a, prevA + 1, `after B fails in ${hookName}, ownerA must immediately receive next keydown without re-click`);
+    assert.equal(failCounts.b, 0, `failed B (${hookName}) must never receive keydown`);
+  }
+  ownerA.destroy();
 }
 
 // 16. Idempotent destroy() releases listeners & rAF cleanly

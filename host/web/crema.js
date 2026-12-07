@@ -2201,6 +2201,7 @@ export async function mountCremaApp(options = {}) {
   let glRenderer = null;
   let ctx = null;
   let rafId = 0;
+  let mountedApi = null;
   const cleanupFns = [];
   let cssW = Math.max(320, (canvas && canvas.clientWidth) || window.innerWidth || 320);
   let cssH = Math.max(220, (canvas && canvas.clientHeight) || window.innerHeight || 220);
@@ -3379,7 +3380,10 @@ export async function mountCremaApp(options = {}) {
     imageCache.clear();
     lastDrawSnap = null;
     deactivateCremaInstance(api);
-    if (window.__crema === api) delete window.__crema;
+    if (window.__crema === api) {
+      if (activeCremaInstance) window.__crema = activeCremaInstance;
+      else delete window.__crema;
+    }
   };
 
   const api = {
@@ -3407,6 +3411,7 @@ export async function mountCremaApp(options = {}) {
     key: (k) => invokeWasm(() => wasmExports.crema_key_down(writeStr(k))),
     step: (dt = 16.6) => invokeWasm(() => wasmExports.crema_step_frame(dt, cssW, layoutH)),
   };
+  mountedApi = api;
   activateCremaInstance(api);
   window.__crema = api;
 
@@ -3421,7 +3426,11 @@ export async function mountCremaApp(options = {}) {
   if (options.onReady) options.onReady(api);
   return api;
   } catch (err) {
-    cleanupEarlyInit();
+    if (mountedApi) {
+      try { mountedApi.destroy(); } catch (_) {}
+    } else {
+      cleanupEarlyInit();
+    }
     throw err;
   }
 }
