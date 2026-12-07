@@ -15,7 +15,7 @@ use crema.gfx.{
     FontSpec, fontSans, fontSerif, fontMono,
     measureTextWidth, truncateWithEllipsis,
     wrapTextLines, wrapTextLinesWithWidth,
-    measureWrappedParagraph, cachedWrapTextLinesWithWidth,
+    measureWrappedParagraph,
     DrawList, drawCard, drawRect, drawFillRect, drawProgressBar,
     drawText, drawImage, pushClip, popClip, emitImeInput
 }
@@ -1546,7 +1546,7 @@ verified def emitMeasured(
                 emitParaLines(fn, lineH, col, lines, bounds, mClip, out.uoDl),
             _ -> {
                 let effW = if (sameDim(bounds.rw, wrapW) || (bounds.rw < wrapW && maxLineW <= bounds.rw + 0.5)) wrapW else bounds.rw;
-                let (reLines, _) = cachedWrapTextLinesWithWidth(fn, effW, txt);
+                let (reLines, _) = wrapTextLinesWithWidth(fn, effW, txt);
                 emitParaLines(fn, lineH, col, reLines, bounds, mClip, out.uoDl)
             },
         },
@@ -1899,7 +1899,7 @@ verified def emitMeasured(
             } else ()
         },
         ElParagraph(fn, lineH, col, txt) -> {
-            let (lines, _) = cachedWrapTextLinesWithWidth(fn, bounds.rw, txt);
+            let (lines, _) = wrapTextLinesWithWidth(fn, bounds.rw, txt);
             emitParaLines(fn, lineH, col, lines, bounds, mClip, out.uoDl)
         },
         ElProgressBar(st, ratio, trail, c1, c2, tc, trk, lbl) -> {

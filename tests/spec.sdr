@@ -722,13 +722,32 @@ def testParallelTextMeasure(): Result Void String = {
         let (w, h) = measureElement(el, 180.0, 100.0);
         w > 0.0 && h > 0.0
     });
+    let tRender = spawn(() -> {
+        let el: Element Int = col([pad(8.0)], [
+            textAligned(fontSans(14.0, 500), AlignLeft, 0x111111FF, "Offscreen Render"),
+            paragraph(fontSans(13.0, 400), 18.0, 0x222222FF, "多线程离屏 renderUiRoot 兼容性回归测试文本"),
+        ]);
+        let dl = drawListNew();
+        let fctx = MkUiFrameCtx {
+            ufTheme: themeLight(),
+            ufViewport: rect(0.0, 0.0, 240.0, 140.0),
+            ufPointer: vec2(-1.0, -1.0),
+            ufPointerDown: false,
+            ufHoveredKey: "",
+            ufFocusedInput: "",
+            ufScrolls: mapNew(),
+        };
+        let _ = renderUiRoot(el, fctx, dl);
+        (dlWordCount(dl), dlStrCount(dl))
+    });
     let r0 = runParallelMeasureWorker(0);
     let r1 = await(t1);
     let r2 = await(t2);
     let r3 = await(t3);
     let rEl = await(tEl);
-    assertTrue("4-thread parallel text measurement & measureElement are Send and race-free", r0 && r1 && r2 && r3 && rEl)?;
-    printLn("  [PASS] crema.gfx & crema.ui: 4-thread parallel Send text & measureElement verification");
+    let (offWords, offStrs) = await(tRender);
+    assertTrue("4-thread parallel text measurement, measureElement & renderUiRoot are Send and race-free", r0 && r1 && r2 && r3 && rEl && offWords > 0 && offStrs >= 2)?;
+    printLn("  [PASS] crema.gfx & crema.ui: 4-thread parallel Send text, measureElement & renderUiRoot verification");
     Ok(())
 }
 

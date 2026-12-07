@@ -1188,20 +1188,22 @@ static NSString * const kCremaMetalShaderSource = @""
 - (nullable CremaGlyphEntry *)glyphTileEntryFor:(NSString *)txt
                                            line:(CTLineRef)line
                                         isEmoji:(BOOL)isEmoji
-                                        tileOff:(double)tileOff
-                                          tileW:(double)tileW
-                                     isLastTile:(BOOL)isLastTile
+                                            px0:(int32_t)px0
+                                            px1:(int32_t)px1
+                                      leftPadPx:(int32_t)leftPadPx
+                                     rightPadPx:(int32_t)rightPadPx
                                         famCode:(int32_t)famCode
                                         wtClass:(int32_t)wtClass
                                              sz:(double)sz
                                         rgbaCol:(uint32_t)rgbaCol
                                             dpr:(float)dpr {
-    if (txt.length == 0 || !line || tileW <= 0.0) return nil;
+    int32_t contentPxW = px1 - px0;
+    if (txt.length == 0 || !line || contentPxW <= 0) return nil;
     if (_cachedDpr == 0.0f) _cachedDpr = dpr;
     else if (fabsf(dpr - _cachedDpr) > 0.01f) [self resetAllPages:dpr];
 
     NSString *styleKey = [NSString stringWithFormat:@"%d|%d|%.17g", (int)(famCode & 7), (int)(wtClass & 0xFF), sz];
-    NSString *cacheKey = [NSString stringWithFormat:@"%@\x01t:%.0f:%.0f:%d", txt, tileOff, tileW, isLastTile ? 1 : 0];
+    NSString *cacheKey = [NSString stringWithFormat:@"%@\x01tp:%d:%d:%d:%d", txt, px0, px1, leftPadPx, rightPadPx];
     NSMutableDictionary<NSString *, CremaGlyphEntry *> *sub = nil;
     if (!isEmoji) {
         sub = _monoCache[styleKey];
@@ -1217,14 +1219,11 @@ static NSString * const kCremaMetalShaderSource = @""
         return hit;
     }
 
-    double padX = fmax(2.0, ceil(sz * 0.15));
-    double leftPad = (tileOff <= 0.0) ? padX : 0.0;
-    double rightPad = isLastTile ? padX : 0.0;
     double ascentPx = ceil(sz * 1.05);
     double descentPx = ceil(sz * 0.42);
-    double logicalW = tileW + leftPad + rightPad;
     double logicalH = ascentPx + descentPx;
-    int32_t pxW = (int32_t)fmax(1.0, llround(logicalW * (double)dpr));
+    int32_t pxW = contentPxW + leftPadPx + rightPadPx;
+    if (pxW < 1) pxW = 1;
     int32_t pxH = (int32_t)fmax(1.0, ceil(logicalH * (double)dpr));
     if (pxW > CREMA_ATLAS_SIZE - 4 || pxH > CREMA_ATLAS_SIZE - 4) return nil;
 
@@ -1242,10 +1241,10 @@ static NSString * const kCremaMetalShaderSource = @""
     CGContextSaveGState(_scratchCtx);
     CGContextClearRect(_scratchCtx, CGRectMake(0, _scratchH - padH, padW, padH));
     CGContextClipToRect(_scratchCtx, CGRectMake(1, _scratchH - padH + 1, pxW, pxH));
-    CGContextTranslateCTM(_scratchCtx, 1.0, (CGFloat)(_scratchH - padH + 1));
+    CGContextTranslateCTM(_scratchCtx, 1.0 + (CGFloat)(leftPadPx - px0), (CGFloat)(_scratchH - padH + 1));
     CGContextScaleCTM(_scratchCtx, dpr, dpr);
     CGContextSetTextMatrix(_scratchCtx, CGAffineTransformIdentity);
-    CGContextSetTextPosition(_scratchCtx, leftPad - tileOff, descentPx);
+    CGContextSetTextPosition(_scratchCtx, 0.0, descentPx);
     CTLineDraw(line, _scratchCtx);
     CGContextRestoreGState(_scratchCtx);
 
@@ -1265,9 +1264,9 @@ static NSString * const kCremaMetalShaderSource = @""
     e->v1 = (float)(_shelfY[pi] + pxH) * invAtlas;
     e->logicalW = (float)pxW * invDpr;
     e->logicalH = (float)pxH * invDpr;
-    e->padX = (float)leftPad;
+    e->padX = (float)leftPadPx * invDpr;
     e->ascent = (float)ascentPx;
-    e->adv = (float)tileW;
+    e->adv = (float)contentPxW * invDpr;
     e->tinted = !isEmoji;
 
     _shelfX[pi] += pxW + 2;
@@ -1305,14 +1304,14 @@ static NSString * const kCremaMetalShaderSource = @""
                maxY >= (double)clipV.y - 32.0 && minY <= (double)clipV.w + 32.0;
     };
 
-    void (^emitEntry)(CremaGlyphEntry *, double) = ^(CremaGlyphEntry *e, double baseX) {
+    void (^emitEntry)(CremaGlyphEntry *, double, BOOL, int32_t) = ^(CremaGlyphEntry *e, double baseX, BOOL hasExactPx, int32_t exactPx) {
         double gx = baseX - e->padX;
         double gy = y - e->ascent;
         double ox = xf.a * gx + xf.c * gy + xf.tx;
         double oy = xf.b * gx + xf.d * gy + xf.ty;
         double ux = xf.a * e->logicalW, uy = xf.b * e->logicalW;
         double vx = xf.c * e->logicalH, vy = xf.d * e->logicalH;
-        float sx = axisAligned ? roundf((float)ox * fDpr) * invDpr : (float)ox;
+        float sx = hasExactPx ? ((float)exactPx * invDpr) : (axisAligned ? roundf((float)ox * fDpr) * invDpr : (float)ox);
         float sy = axisAligned ? roundf((float)oy * fDpr) * invDpr : (float)oy;
         CremaUberInst ins = {
             simd_make_float4(sx, sy, (float)ux, (float)uy),
@@ -1330,7 +1329,7 @@ static NSString * const kCremaMetalShaderSource = @""
     CremaGlyphEntry *direct = [self glyphEntryFor:txt famCode:famCode wtClass:wtClass sz:sz rgbaCol:col dpr:fDpr];
     if (direct) {
         double drawX = alignCode == 1 ? (x - direct->adv * 0.5) : (alignCode == 2 ? (x - direct->adv) : x);
-        emitEntry(direct, drawX);
+        emitEntry(direct, drawX, NO, 0);
         return;
     }
 
@@ -1359,15 +1358,26 @@ static NSString * const kCremaMetalShaderSource = @""
         double ascentPx = ceil(sz * 1.05);
         double logicalH = ascentPx + ceil(sz * 0.42);
         if (boxVisible(baseX - padX, y - ascentPx, totalAdv + padX * 2.0, logicalH)) {
-            double tileCssW = fmax(128.0, floor(((double)(CREMA_ATLAS_SIZE - 64) * (double)invDpr) * 0.5));
-            double alignedBase = axisAligned ? round(baseX * (double)fDpr) * (double)invDpr : baseX;
-            for (double tileOff = 0.0; tileOff < totalAdv; tileOff += tileCssW) {
-                BOOL isLast = (tileOff + tileCssW >= totalAdv);
-                double tw = isLast ? fmax(1e-3, totalAdv - tileOff) : tileCssW;
-                if (!boxVisible(alignedBase + tileOff - (tileOff <= 0.0 ? padX : 0.0), y - ascentPx, tw + padX * 2.0, logicalH)) continue;
-                CremaGlyphEntry *te = [self glyphTileEntryFor:txt line:line isEmoji:isEmoji tileOff:tileOff tileW:tw isLastTile:isLast
+            int32_t padLeftPx = (int32_t)ceil(padX * (double)fDpr);
+            int32_t padRightPx = (int32_t)ceil(padX * (double)fDpr);
+            int32_t totalPx = (int32_t)fmax(1.0, ceil(totalAdv * (double)fDpr));
+            int32_t halfAtlas = (CREMA_ATLAS_SIZE - 64) / 2;
+            int32_t maxFit = CREMA_ATLAS_SIZE - 8 - padLeftPx - padRightPx;
+            int32_t maxTilePx = halfAtlas < maxFit ? halfAtlas : maxFit;
+            if (maxTilePx < 64) maxTilePx = 64;
+            int32_t baseScreenPx = axisAligned ? (int32_t)llround((baseX + xf.tx) * (double)fDpr) : 0;
+            for (int32_t px0 = 0; px0 < totalPx; px0 += maxTilePx) {
+                int32_t px1 = px0 + maxTilePx;
+                if (px1 > totalPx) px1 = totalPx;
+                int32_t lpPx = (px0 == 0) ? padLeftPx : 0;
+                int32_t rpPx = (px1 >= totalPx) ? padRightPx : 0;
+                int32_t tilePxW = (px1 - px0) + lpPx + rpPx;
+                double tileStartCss = baseX + (double)(px0 - lpPx) * (double)invDpr;
+                if (!boxVisible(tileStartCss, y - ascentPx, (double)tilePxW * (double)invDpr, logicalH)) continue;
+                CremaGlyphEntry *te = [self glyphTileEntryFor:txt line:line isEmoji:isEmoji
+                                                          px0:px0 px1:px1 leftPadPx:lpPx rightPadPx:rpPx
                                                       famCode:famCode wtClass:wtClass sz:sz rgbaCol:col dpr:fDpr];
-                if (te) emitEntry(te, alignedBase + tileOff);
+                if (te) emitEntry(te, baseX + (double)px0 * (double)invDpr, axisAligned, baseScreenPx + px0 - lpPx);
             }
         }
     }
@@ -1674,7 +1684,9 @@ static NSString * const kCremaMetalShaderSource = @""
 
 - (void)emitPolygonStencilWindingX:(const double *)xs y:(const double *)ys n:(int32_t)n col:(simd_float4)col
                             clipX0:(float)cx0 y0:(float)cy0 x1:(float)cx1 y1:(float)cy1 {
-    if (n >= 180) {
+    // Exact winding upper bound for any n-gon is |w| <= floor((n - 1) / 2); for n <= 127,
+    // |w| <= 63 < 64 so 6-bit stencil (0x3F) can never wrap to 0. For n >= 128 use non-zero mask.
+    if (n >= 128) {
         [self emitPolygonNonZeroMaskX:xs y:ys n:n col:col clipX0:cx0 y0:cy0 x1:cx1 y1:cy1];
         return;
     }

@@ -690,8 +690,9 @@ class CremaWebGLRenderer {
     return entry;
   }
 
-  getAtlasTileEntry(fullStr, tileOff, tileW, isLastTile, famCode, weight, sz, r, g, b, dpr) {
-    if (!fullStr || tileW <= 0) return null;
+  getAtlasTileEntry(fullStr, px0, px1, leftPadPx, rightPadPx, famCode, weight, sz, r, g, b, dpr) {
+    const contentPxW = px1 - px0;
+    if (!fullStr || contentPxW <= 0) return null;
     if (this.cachedDpr === 0) this.cachedDpr = dpr;
     else if (Math.abs(dpr - this.cachedDpr) > 0.01) {
       if (this.cmds.length > 0) this.flushPending();
@@ -700,7 +701,7 @@ class CremaWebGLRenderer {
 
     const isColorEmoji = hasSurrogatePair(fullStr);
     const styleKey = `${famCode & 7}|${weight}|${sz}`;
-    const cacheKey = `${fullStr}\u0000t:${tileOff}:${tileW}:${isLastTile ? 1 : 0}`;
+    const cacheKey = `${fullStr}\u0000tp:${px0}:${px1}:${leftPadPx}:${rightPadPx}`;
     let sub;
     if (!isColorEmoji) {
       sub = this.monoStyleCache.get(styleKey);
@@ -718,14 +719,10 @@ class CremaWebGLRenderer {
 
     const fontStr = this.resolveFontStr(famCode, weight, sz);
     const invDpr = dpr > 0 ? 1.0 / dpr : 1.0;
-    const padX = Math.max(2, Math.ceil(sz * 0.15));
     const ascentPx = Math.ceil(sz * 1.05);
     const descentPx = Math.ceil(sz * 0.42);
-    const leftPad = tileOff <= 0 ? padX : 0;
-    const rightPad = isLastTile ? padX : 0;
-    const logicalW = tileW + leftPad + rightPad;
     const logicalH = ascentPx + descentPx;
-    const pxW = Math.max(1, Math.round(logicalW * dpr));
+    const pxW = Math.max(1, contentPxW + leftPadPx + rightPadPx);
     const pxH = Math.max(1, Math.ceil(logicalH * dpr));
     if (pxW > this.atlasSize - 4 || pxH > this.atlasSize - 4) return null;
 
@@ -746,7 +743,7 @@ class CremaWebGLRenderer {
     sctx.beginPath();
     sctx.rect(1, 1, pxW, pxH);
     sctx.clip();
-    sctx.translate(1, 1);
+    sctx.translate(1 + leftPadPx - px0, 1);
     sctx.scale(dpr, dpr);
     sctx.font = fontStr;
     sctx.textAlign = "left";
@@ -754,7 +751,7 @@ class CremaWebGLRenderer {
     sctx.fillStyle = isColorEmoji
       ? `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`
       : "#FFFFFF";
-    sctx.fillText(fullStr, leftPad - tileOff, ascentPx);
+    sctx.fillText(fullStr, 0, ascentPx);
     sctx.restore();
 
     const gl = this.gl;
@@ -770,9 +767,9 @@ class CremaWebGLRenderer {
       v1: (p.shelfY + pxH) / this.atlasSize,
       logicalW: pxW * invDpr,
       logicalH: pxH * invDpr,
-      padX: leftPad,
+      padX: leftPadPx * invDpr,
       ascent: ascentPx,
-      adv: tileW,
+      adv: contentPxW * invDpr,
       tinted: !isColorEmoji,
     };
     p.shelfX += pxW + 2;
@@ -803,14 +800,14 @@ class CremaWebGLRenderer {
       return maxX >= clipX0 - 32 && minX <= clipX1 + 32 && maxY >= clipY0 - 32 && minY <= clipY1 + 32;
     };
 
-    const emitEntry = (e, baseX) => {
+    const emitEntry = (e, baseX, exactScreenPx = null) => {
       const gx = baseX - e.padX;
       const gy = y - e.ascent;
       const ox = xf[0] * gx + xf[2] * gy + xf[4];
       const oy = xf[1] * gx + xf[3] * gy + xf[5];
       const ux = xf[0] * e.logicalW, uy = xf[1] * e.logicalW;
       const vx = xf[2] * e.logicalH, vy = xf[3] * e.logicalH;
-      const sx = isAxisAligned ? Math.round(ox * dpr) * invDpr : ox;
+      const sx = exactScreenPx !== null ? exactScreenPx * invDpr : (isAxisAligned ? Math.round(ox * dpr) * invDpr : ox);
       const sy = isAxisAligned ? Math.round(oy * dpr) * invDpr : oy;
       this.pushUber(
         sx, sy, ux, uy, vx, vy, e.logicalW, e.logicalH,
@@ -842,14 +839,24 @@ class CremaWebGLRenderer {
     const padX = Math.max(2, Math.ceil(sz * 0.15));
     if (!boxVisible(baseX - padX, y - ascentPx, totalAdv + padX * 2, logicalH)) return;
 
-    const tileCssW = Math.max(128, Math.floor(((this.atlasSize - 64) * invDpr) * 0.5));
-    const alignedBase = isAxisAligned ? Math.round(baseX * dpr) * invDpr : baseX;
-    for (let tileOff = 0; tileOff < totalAdv; tileOff += tileCssW) {
-      const isLast = tileOff + tileCssW >= totalAdv;
-      const tw = isLast ? Math.max(1e-3, totalAdv - tileOff) : tileCssW;
-      if (!boxVisible(alignedBase + tileOff - (tileOff === 0 ? padX : 0), y - ascentPx, tw + padX * 2, logicalH)) continue;
-      const te = this.getAtlasTileEntry(txt, tileOff, tw, isLast, famCode, weight, sz, cr, cg, cb, dpr);
-      if (te) emitEntry(te, alignedBase + tileOff);
+    // Partition directly on integer physical pixel boundaries so adjacent tiles share exact pixel edges
+    // even at fractional DPR (e.g. 1.25 / 1.375 / 1.5), eliminating 1px seam overlap or gaps.
+    const padLeftPx = Math.ceil(padX * dpr);
+    const padRightPx = Math.ceil(padX * dpr);
+    const totalPx = Math.max(1, Math.ceil(totalAdv * dpr));
+    const maxTilePx = Math.max(64, Math.min(Math.floor((this.atlasSize - 64) * 0.5), this.atlasSize - 8 - padLeftPx - padRightPx));
+    const baseScreenPx = isAxisAligned ? Math.round((baseX + xf[4]) * dpr) : 0;
+    for (let px0 = 0; px0 < totalPx; px0 += maxTilePx) {
+      const px1 = Math.min(totalPx, px0 + maxTilePx);
+      const lpPx = px0 === 0 ? padLeftPx : 0;
+      const rpPx = px1 >= totalPx ? padRightPx : 0;
+      const tilePxW = (px1 - px0) + lpPx + rpPx;
+      const tileStartCss = baseX + (px0 - lpPx) * invDpr;
+      if (!boxVisible(tileStartCss, y - ascentPx, tilePxW * invDpr, logicalH)) continue;
+      const te = this.getAtlasTileEntry(txt, px0, px1, lpPx, rpPx, famCode, weight, sz, cr, cg, cb, dpr);
+      if (te) {
+        emitEntry(te, baseX + px0 * invDpr, isAxisAligned ? (baseScreenPx + px0 - lpPx) : null);
+      }
     }
   }
 
@@ -1228,7 +1235,9 @@ class CremaWebGLRenderer {
   }
 
   emitPolygonStencilWinding(xs, ys, n, fr, fg, fb, fa, clipX0, clipY0, clipX1, clipY1) {
-    if (n >= 180) {
+    // Exact winding upper bound for any n-gon is |w| <= floor((n - 1) / 2); for n <= 127,
+    // |w| <= 63 < 64 so 6-bit stencil (0x3F) can never wrap to 0. For n >= 128 use non-zero mask.
+    if (n >= 128) {
       this.emitPolygonNonZeroMask(xs, ys, n, fr, fg, fb, fa, clipX0, clipY0, clipX1, clipY1);
       return;
     }
@@ -2191,6 +2200,33 @@ export async function mountCremaApp(options = {}) {
   // Probe WebGL2 shader support on an offscreen 1x1 canvas first so `canvas` is rarely tainted
   let glRenderer = null;
   let ctx = null;
+  let rafId = 0;
+  const cleanupFns = [];
+  let cssW = Math.max(320, (canvas && canvas.clientWidth) || window.innerWidth || 320);
+  let cssH = Math.max(220, (canvas && canvas.clientHeight) || window.innerHeight || 220);
+  let layoutH = cssH;
+  let dpr = Math.min(2.0, window.devicePixelRatio || 1);
+
+  const cleanupEarlyInit = () => {
+    if (rafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    for (let i = 0; i < cleanupFns.length; i++) {
+      try { cleanupFns[i](); } catch (_) {}
+    }
+    cleanupFns.length = 0;
+    if (glRenderer) {
+      try { glRenderer.dispose(); } catch (_) {}
+      glRenderer = null;
+    }
+    if (fallbackOverlay && fallbackOverlay.parentNode) {
+      try { fallbackOverlay.parentNode.removeChild(fallbackOverlay); } catch (_) {}
+      fallbackOverlay = null;
+    }
+    ctx = null;
+    renderCanvas = canvas;
+  };
 
   const createGlRenderer = (targetCanvas) => {
     const gl = targetCanvas.getContext("webgl2", glAttrs);
@@ -2213,6 +2249,13 @@ export async function mountCremaApp(options = {}) {
     const r = canvas.getBoundingClientRect();
     const st = fallbackOverlay.style;
     if (!st) return;
+    const w = r.width || canvas.clientWidth || 0;
+    const h = r.height || canvas.clientHeight || 0;
+    if (w <= 0 || h <= 0) {
+      st.display = "none";
+      return;
+    }
+    st.display = "block";
     const parent = canvas.parentNode;
     let useAbs = false;
     if (parent && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
@@ -2230,8 +2273,8 @@ export async function mountCremaApp(options = {}) {
       st.left = `${r.left}px`;
       st.top = `${r.top}px`;
     }
-    st.width = `${r.width || canvas.clientWidth || cssW}px`;
-    st.height = `${r.height || canvas.clientHeight || cssH}px`;
+    st.width = `${w}px`;
+    st.height = `${h}px`;
   };
 
   const acquire2DFallback = () => {
@@ -2291,6 +2334,7 @@ export async function mountCremaApp(options = {}) {
     return false;
   };
 
+  try {
   if (options.renderer !== "2d" && canvas && typeof canvas.getContext === "function" && probeWebGL2Shaders()) {
     try {
       glRenderer = createGlRenderer(canvas);
@@ -2301,11 +2345,6 @@ export async function mountCremaApp(options = {}) {
   if (!glRenderer && !acquire2DFallback()) {
     throw new Error("crema: failed to acquire a usable WebGL2 or 2D canvas context");
   }
-
-  let cssW = Math.max(320, canvas.clientWidth || window.innerWidth);
-  let cssH = Math.max(220, canvas.clientHeight || window.innerHeight);
-  let layoutH = cssH;
-  let dpr = Math.min(2.0, window.devicePixelRatio || 1);
 
   // Reusable persistent string table & frame snapshot buffers
   const persistStrs = [];
@@ -2363,7 +2402,6 @@ export async function mountCremaApp(options = {}) {
     layoutH = Math.max(220, Math.min(cssH, Math.round(vv.height)));
     if (window.scrollY !== 0) window.scrollTo(0, 0);
   }
-  const cleanupFns = [];
   const on = (target, type, fn, opts) => {
     if (!target || typeof target.addEventListener !== "function") return;
     target.addEventListener(type, fn, opts);
@@ -2373,7 +2411,6 @@ export async function mountCremaApp(options = {}) {
       }
     });
   };
-  let rafId = 0;
 
   if (glRenderer) {
     on(canvas, "webglcontextlost", (e) => {
@@ -3383,4 +3420,8 @@ export async function mountCremaApp(options = {}) {
 
   if (options.onReady) options.onReady(api);
   return api;
+  } catch (err) {
+    cleanupEarlyInit();
+    throw err;
+  }
 }
