@@ -566,6 +566,41 @@ assert.deepEqual(
   ownerA.destroy();
 }
 
+// 15c. Custom Sidra WasmGC app exports (non-crema_*) delegate to wasmMod JS-marshaling wrappers
+{
+  let rawRefReceived = null;
+  const rawExportsObj = {
+    crema_init() {},
+    crema_step_frame() { return 0; },
+    app_echo(wasmRef) { rawRefReceived = wasmRef; return { tag: "wasm_str", val: wasmRef.val + "!" }; },
+  };
+  const mockGlueMod = {
+    wasmExports: null,
+    app_echo(jsStr) {
+      const res = mockGlueMod.wasmExports.app_echo({ tag: "wasm_str", val: String(jsStr) });
+      return res.val;
+    },
+    async instantiate() {
+      mockGlueMod.wasmExports = rawExportsObj;
+      return { exports: rawExportsObj };
+    },
+  };
+  let echoInBeforeInit = "";
+  const customApp = await mountCremaApp({
+    canvas: makeFreshCanvas(),
+    imeInput: null,
+    module: mockGlueMod,
+    wasmBytes: new Uint8Array([0]),
+    beforeInit({ exports, writeStr, readStr }) {
+      echoInBeforeInit = readStr(exports.app_echo(writeStr("tingfeng")));
+    },
+  });
+  assert.equal(echoInBeforeInit, "tingfeng!", "beforeInit must receive JS-marshaled custom Sidra WasmGC exports");
+  assert.equal(rawRefReceived && rawRefReceived.tag, "wasm_str", "custom export must route through Sidra glue marshaler");
+  assert.equal(customApp.exports.app_echo("ok"), "ok!", "app.exports must preserve JS-marshaled custom Sidra exports");
+  customApp.destroy();
+}
+
 // 16. Idempotent destroy() releases listeners & rAF cleanly
 appA.destroy();
 appA.destroy();
