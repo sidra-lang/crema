@@ -465,6 +465,13 @@ assert.deepEqual(
   capturedEnv.imports.crema_host_present(makeSizedText(218.8), 5, ["Huge"], 1);
   const hugeFont = ctx2d.font;
   assert.ok(smallFont.includes("14px") && hugeFont.includes("218.8px"), "font cache key must not wrap/collide at 204.8px");
+
+  // Frame 7: fractional font sizes (14.01px vs 14.04px) must preserve exact fontSize without 0.1px quantization
+  capturedEnv.imports.crema_host_present(makeSizedText(14.01), 5, ["F1"], 1);
+  const f1401 = ctx2d.font;
+  capturedEnv.imports.crema_host_present(makeSizedText(14.04), 5, ["F2"], 1);
+  const f1404 = ctx2d.font;
+  assert.ok(f1401.includes("14.01px") && f1404.includes("14.04px"), "font cache key must preserve exact fractional font size");
 }
 
 // 14. Backward-compatibility check: default studio.wasm (envHost) sends strCount >= 0 so old v0.5 hosts work on frame 1
@@ -483,7 +490,35 @@ assert.deepEqual(
   assert.ok(seenCounts.length >= 1 && seenCounts.every((c) => c >= 0), "default envHost() must emit non-negative strCount for old host compatibility");
 }
 
-// 15. Idempotent destroy() releases listeners & rAF cleanly
+// 15. Multi-instance keyboard ownership: mounting A, B, C then destroying active C must hand ownership to B alone (never both A and B)
+{
+  const counts = { a: 0, b: 0, c: 0 };
+  const mkMockMod = (tag) => ({
+    instantiate: async (_bytes, { env }) => ({
+      exports: {
+        crema_init() {},
+        crema_step_frame() {
+          const w = new BigInt64Array(3);
+          const i32 = new Int32Array(w.buffer);
+          i32[0] = 1; i32[2] = 0xffffffff | 0; i32[3] = 0xffffffff | 0; i32[4] = 0xffffffff | 0;
+          env.crema_host_present(w, 3, [], 0);
+          return 1;
+        },
+        crema_key_down() { counts[tag]++; },
+      },
+    }),
+  });
+  const mA = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkMockMod("a"), wasmBytes: new Uint8Array([0]) });
+  const mB = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkMockMod("b"), wasmBytes: new Uint8Array([0]) });
+  const mC = await mountCremaApp({ canvas: makeFreshCanvas(), imeInput: null, module: mkMockMod("c"), wasmBytes: new Uint8Array([0]) });
+  mC.destroy();
+  globalThis.window.dispatchEvent("keydown", { key: "j", metaKey: false, ctrlKey: false, altKey: false });
+  assert.deepEqual(counts, { a: 0, b: 1, c: 0 }, "after destroying active C, only previous focused owner B may receive keydown");
+  mA.destroy();
+  mB.destroy();
+}
+
+// 16. Idempotent destroy() releases listeners & rAF cleanly
 appA.destroy();
 appA.destroy();
 appB.destroy();

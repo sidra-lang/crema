@@ -10,6 +10,7 @@ use std.map.mapNew
 use std.buf.{bufNew, bufPushStr, bufToString}
 use std.str.{intToStr, floatToStr}
 use std.control.fmap
+use std.conc.{spawn, await}
 use sys.io.eprintLn
 use sys.proc.exit
 
@@ -584,32 +585,36 @@ def testPerfUpgradesAndParity(): Result Void String = {
     let idxA1 = dlInternStr(manualDl, "A");
     assertTrue("dlInternStr respects external dlRawStrs mutation", idxA0 == 0 && idxA1 == 1 && dlStrAt(manualDl, 1) == "A")?;
 
-    // 3. Per-host PersistStrTable (opt-in negative strCount delta encoding)
+    // 3. Per-host PersistStrTable (opt-in negative strCount delta encoding, non-mutating)
     let ptbl = persistStrTableNew();
     let dl = drawListNew();
     drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Alpha");
     drawText(dl, 0.0, 20.0, fnSans, AlignLeft, 0x111111FF, "Beta");
     drawText(dl, 0.0, 40.0, fnSans, AlignLeft, 0x111111FF, "Alpha"); // dedup!
     assertTrue("dlInternStr deduplicates repeated strings", dlStrCount(dl) == 2)?;
-    let (arr1, sc1) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
+    let (outW1, arr1, sc1) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
     // Frame 1: reset=1, delta=2 => code = (2<<1)|1 = 5 => sc1 = -6
-    assertTrue("frame 1 persistent delta encodes reset+2 (-6)", sc1 == -6 && arrayGet(arr1, 0) == "Alpha" && arrayGet(arr1, 1) == "Beta")?;
+    assertTrue("frame 1 persistent delta encodes reset+2 (-6)", sc1 == -6 && arrayGet(arr1, 0) == "Alpha" && arrayGet(arr1, 1) == "Beta" && unpackHi32(arrayGet(outW1, 0)) == 0)?;
 
-    // Frame 2: same strings in reversed order => reset=0, delta=0 => sc2 = -1, words remapped!
+    // Frame 2: same strings in reversed order => reset=0, delta=0 => sc2 = -1, outWords remapped while dl stays untouched!
     dlClear(dl);
     drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Beta");
     drawText(dl, 0.0, 20.0, fnSans, AlignLeft, 0x111111FF, "Alpha");
-    let (_, sc2) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
+    let (outW2, _, sc2) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
     assertTrue("steady frame persistent delta encodes 0 new strings (-1)", sc2 == -1)?;
-    assertTrue("steady frame string indices remapped to persistent slots", unpackHi32(dlWordAt(dl, 0)) == 1 && unpackHi32(dlWordAt(dl, 5)) == 0)?;
+    assertTrue("steady frame outWords remapped to persistent slots", unpackHi32(arrayGet(outW2, 0)) == 1 && unpackHi32(arrayGet(outW2, 5)) == 0)?;
+    assertTrue("original DrawList remains readable and unmutated after persistStrTableApply",
+        unpackHi32(dlWordAt(dl, 0)) == 0 && dlStrAt(dl, unpackHi32(dlWordAt(dl, 0))) == "Beta" &&
+        unpackHi32(dlWordAt(dl, 5)) == 1 && dlStrAt(dl, unpackHi32(dlWordAt(dl, 5))) == "Alpha")?;
 
-    // Frame 3: 1 new string => reset=0, delta=1 => code = 2 => sc3 = -3
+    // Frame 3: 1 new string => reset=0, delta=1 => code = 2 => sc3 = -3, original dl still readable!
     dlClear(dl);
     drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Gamma");
-    let (arr3, sc3) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
-    assertTrue("incremental frame persistent delta encodes +1 (-3)", sc3 == -3 && arrayGet(arr3, 0) == "Gamma" && unpackHi32(dlWordAt(dl, 0)) == 2)?;
+    let (outW3, arr3, sc3) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
+    assertTrue("incremental frame persistent delta encodes +1 (-3)", sc3 == -3 && arrayGet(arr3, 0) == "Gamma" && unpackHi32(arrayGet(outW3, 0)) == 2)?;
+    assertTrue("original DrawList frame 3 keeps local index 0 -> Gamma", unpackHi32(dlWordAt(dl, 0)) == 0 && dlStrAt(dl, 0) == "Gamma")?;
 
-    // 4. drawPolygonXY & drawCatmullTapered (fill-only convex strip quads + stroked polygon)
+    // 4. drawPolygonXY & drawCatmullTapered (opaque convex strip quads, translucent & stroked single polygon, min subdivs=2 parity)
     let dlPoly = drawListNew();
     let xs = arrayNew(3, 0.0);
     let ys = arrayNew(3, 0.0);
@@ -622,7 +627,12 @@ def testPerfUpgradesAndParity(): Result Void String = {
     let dlCatFill = drawListNew();
     drawCatmullTapered(dlCatFill, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4, 6.0, 1.0, 0x2563EBFF, 0, 0.0);
     // 13 centerline pts -> 12 convex 4-vert strip quads
-    assertTrue("drawCatmullTapered fill-only emits 12 convex quads", dlCmdCount(dlCatFill) == 12 && unpackHi32(dlWordAt(dlCatFill, 0)) == 4)?;
+    assertTrue("drawCatmullTapered opaque fill-only emits 12 convex quads", dlCmdCount(dlCatFill) == 12 && unpackHi32(dlWordAt(dlCatFill, 0)) == 4)?;
+
+    let dlCatAlpha = drawListNew();
+    drawCatmullTapered(dlCatAlpha, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 1, 6.0, 1.0, 0x2563EB80, 0, 0.0);
+    // subdivsPerSeg=1 clamps to 2 (matching sampleCatmullRom) -> 3*2+1 = 7 pts -> 14-vert single polygon (no overlap double-blend)
+    assertTrue("drawCatmullTapered translucent emits single polygon with min subdivs=2", dlCmdCount(dlCatAlpha) == 1 && unpackLo32(dlWordAt(dlCatAlpha, 0)) == opPolygon() && unpackHi32(dlWordAt(dlCatAlpha, 0)) == 14)?;
 
     let dlCatStroke = drawListNew();
     drawCatmullTapered(dlCatStroke, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4, 6.0, 1.0, 0x2563EBFF, 0x1E293BFF, 1.5);
@@ -678,6 +688,36 @@ def testPerfUpgradesAndParity(): Result Void String = {
     Ok(())
 }
 
+def runParallelMeasureWorker(tid: Int): Bool = {
+    let fn = fontSans(14.0, 500);
+    let ok = cell true;
+    let it = cell 0;
+    while (@it < 400) {
+        let k = @it;
+        let sample = "并发测宽" + intToStr((k + tid * 37) % 128) + " ABCDEF";
+        let w = measureTextWidth(fn, sample);
+        let tr = truncateWithEllipsis(fn, 60.0, sample);
+        let (lc, mw) = measureWrappedParagraph(fn, 80.0, sample);
+        let (ls, lw) = wrapTextLinesWithWidth(fn, 80.0, sample);
+        if (w <= 0.0 || strLen(tr) == 0 || lc != listLen(ls) || absFloat(mw - lw) >= 0.0001) ok <- false else ();
+        it <- k + 1
+    };
+    @ok
+}
+
+def testParallelTextMeasure(): Result Void String = {
+    let t1 = spawn(() -> runParallelMeasureWorker(1));
+    let t2 = spawn(() -> runParallelMeasureWorker(2));
+    let t3 = spawn(() -> runParallelMeasureWorker(3));
+    let r0 = runParallelMeasureWorker(0);
+    let r1 = await(t1);
+    let r2 = await(t2);
+    let r3 = await(t3);
+    assertTrue("4-thread parallel text measurement, truncation & wrapping is Send and race-free", r0 && r1 && r2 && r3)?;
+    printLn("  [PASS] crema.gfx: 4-thread parallel Send text measurement, truncation & wrapping");
+    Ok(())
+}
+
 def runAll(): Result Void String = {
     printLn("Running Crema framework verification suite...");
     testGfxLayer()?;
@@ -688,6 +728,7 @@ def runAll(): Result Void String = {
     testDefaultRealtimeAppRuntime()?;
     testIdleTickOptInRuntime()?;
     testPerfUpgradesAndParity()?;
+    testParallelTextMeasure()?;
     printLn("All Crema framework unit & layout suites passed!");
     Ok(())
 }

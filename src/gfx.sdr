@@ -6,6 +6,7 @@ use std.option.{Option, Some, None}
 use std.list.{listLen, listRev, listAppend}
 use std.map.{Map, mapNew, mapGet, mapInsert, mapClear}
 use std.buf.{bufNew, bufPushByte, bufToString}
+use std.conc.{AtomicInt, atomicNew, atomicCas, atomicStore}
 
 // ============================================================================
 // Portable IEEE-754 Math & Numeric Helpers
@@ -373,14 +374,31 @@ def buildAsciiPropWidthLut(): MutArray Float = {
     lut
 }
 
-def asciiPropWidthLut: MutArray Float = buildAsciiPropWidthLut()
+def asciiPropWidthLut: ImmArray Float = arrayFreeze(buildAsciiPropWidthLut())
 
-verified def asciiWidthAt(lut: MutArray Float, b0: Int): Float =
-    if (b0 >= 0 && b0 < arrayLen(lut)) arrayGet(lut, b0) else 0.53
+verified def asciiWidthAt(lut: ImmArray Float, b0: Int): Float =
+    if (b0 >= 0 && b0 < immArrayLen(lut)) immArrayGet(lut, b0) else 0.53
+
+verified def strByteU8(s: String, idx: Int): Int
+    requires 0 <= idx && idx < strLen(s)
+    ensures r -> 0 <= r && r <= 255
+= strByteAt(s, idx) & 255
+
+verified def utf8StepIdx(b0: Int, idx: Int, n: Int): Int
+    requires 0 <= idx && idx < n
+    ensures r -> idx < r && r <= n
+= if (b0 < 128) idx + 1
+  else if (b0 >= 228 && b0 <= 233 && idx < n - 2) idx + 3
+  else utf8NextFromLead(b0, idx, n)
+
+verified def charWidthFactorFast(s: String, idx: Int, n: Int, b0: Int, isMono: Bool): Float
+    requires 0 <= idx && idx < n && n == strLen(s)
+= if (b0 < 128) (if (isMono) 0.60 else asciiWidthAt(asciiPropWidthLut, b0))
+  else if (b0 >= 228 && b0 <= 233 && idx < n - 2) 1.0
+  else codepointWidthFactor(utf8CpFromLead(s, idx, n, b0), isMono)
 
 pub verified def measureTextWidth(font: FontSpec, s: String): Float = {
     let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-    let lut = asciiPropWidthLut;
     let n = strLen(s);
     let cur = cell 0;
     let units = cell 0.0;
@@ -389,35 +407,24 @@ pub verified def measureTextWidth(font: FontSpec, s: String): Float = {
         decreases n - @cur
     {
         let c = @cur;
-        let b0 = strByteAt(s, c) & 255;
-        if (b0 < 128) {
-            let wf = if (isMono) 0.60 else asciiWidthAt(lut, b0);
-            units <- @units + wf;
-            cur <- c + 1
-        } else if (b0 >= 228 && b0 <= 233 && c < n - 2) {
-            // CJK Unified Ideographs (U+4000..U+9FFF): width factor is always 1.0
-            units <- @units + 1.0;
-            cur <- c + 3
-        } else {
-            let cp = utf8CpFromLead(s, c, n, b0);
-            let nextIdx = utf8NextFromLead(b0, c, n);
-            units <- @units + codepointWidthFactor(cp, isMono);
-            cur <- nextIdx
-        }
+        let b0 = strByteU8(s, c);
+        let nextIdx = utf8StepIdx(b0, c, n);
+        let wf = charWidthFactorFast(s, c, n, b0, isMono);
+        units <- @units + wf;
+        cur <- nextIdx
     };
     @units * font.fsSize
 }
 
 pub verified def truncateWithEllipsis(font: FontSpec, maxW: Float, s: String): String =
     if (maxW <= 0.0) ""
-    else if (cachedMeasureTextWidth(font, s) <= maxW) s
+    else if (measureTextWidth(font, s) <= maxW) s
     else {
         let ellW = font.fsSize * 0.85;
         if (maxW < ellW) ""
         else {
             let budget = maxFloat(0.0, maxW - ellW);
             let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-            let lut = asciiPropWidthLut;
             let sz = font.fsSize;
             let n = strLen(s);
             let endPos = cell 0;
@@ -430,15 +437,9 @@ pub verified def truncateWithEllipsis(font: FontSpec, maxW: Float, s: String): S
                 let cs = @scan;
                 let ce = @endPos;
                 let curAcc = @accW;
-                let b0 = strByteAt(s, cs) & 255;
-                let nextIdx =
-                    if (b0 < 128) cs + 1
-                    else if (b0 >= 228 && b0 <= 233 && cs < n - 2) cs + 3
-                    else utf8NextFromLead(b0, cs, n);
-                let wf =
-                    if (b0 < 128) (if (isMono) 0.60 else asciiWidthAt(lut, b0))
-                    else if (b0 >= 228 && b0 <= 233 && cs < n - 2) 1.0
-                    else codepointWidthFactor(utf8CpFromLead(s, cs, n, b0), isMono);
+                let b0 = strByteU8(s, cs);
+                let nextIdx = utf8StepIdx(b0, cs, n);
+                let wf = charWidthFactorFast(s, cs, n, b0, isMono);
                 let w = wf * sz;
                 let overF = floatGtFlag(curAcc + w, budget);
                 let nextAcc = if (overF == 1) curAcc else curAcc + w;
@@ -458,13 +459,24 @@ verified def isCjkNoBreakStart(cp: Int): Bool =
     || cp == 12301 || cp == 12303 || cp == 12305 || cp == 65289
     || cp == 44 || cp == 46 || cp == 33 || cp == 63
 
+verified def wrapCharIsNl(s: String, idx: Int, n: Int, b0: Int): Bool
+    requires 0 <= idx && idx < n && n == strLen(s)
+= if (b0 < 128) b0 == 10
+  else if (b0 >= 228 && b0 <= 233 && idx < n - 2) false
+  else utf8CpFromLead(s, idx, n, b0) == 10
+
+verified def wrapCharNoBreak(s: String, idx: Int, n: Int, b0: Int): Bool
+    requires 0 <= idx && idx < n && n == strLen(s)
+= if (b0 >= 228 && b0 <= 233 && idx < n - 2) false
+  else if (b0 < 128) (b0 == 44 || b0 == 46 || b0 == 33 || b0 == 63)
+  else isCjkNoBreakStart(utf8CpFromLead(s, idx, n, b0))
+
 /// Compute wrapped `(lineCount, maxLineWidth)` in a single pass with zero `strSlice` or `List` allocations.
 pub verified def measureWrappedParagraph(font: FontSpec, maxW: Float, s: String): (Int, Float) = {
     let sz = font.fsSize;
     let limit = maxFloat(sz * 1.5, maxW);
     let noBreakLimit = limit + sz * 0.95;
     let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-    let lut = asciiPropWidthLut;
     let n = strLen(s);
     if (n == 0) (1, 0.0)
     else {
@@ -479,22 +491,12 @@ pub verified def measureWrappedParagraph(font: FontSpec, maxW: Float, s: String)
         {
             let idx = @cur;
             let ls = @lineStart;
-            let b0 = strByteAt(s, idx) & 255;
+            let b0 = strByteU8(s, idx);
             let prevW = @curW;
-            let isCjk3 = b0 >= 228 && b0 <= 233 && idx < n - 2;
-            let isAsc = b0 < 128;
-            let slowCp = if (isCjk3 || isAsc) 0 else utf8CpFromLead(s, idx, n, b0);
-            let isNl = if (isAsc) b0 == 10 else if (isCjk3) false else slowCp == 10;
-            let nextIdx = if (isCjk3) idx + 3 else if (isAsc) idx + 1 else utf8NextFromLead(b0, idx, n);
-            let cw =
-                if (isCjk3) sz
-                else if (isAsc) (if (isNl) 0.0 else (if (isMono) 0.60 else asciiWidthAt(lut, b0)) * sz)
-                else if (isNl) 0.0
-                else codepointWidthFactor(slowCp, isMono) * sz;
-            let noBreak =
-                if (isCjk3) false
-                else if (isAsc) (b0 == 44 || b0 == 46 || b0 == 33 || b0 == 63)
-                else isCjkNoBreakStart(slowCp);
+            let nextIdx = utf8StepIdx(b0, idx, n);
+            let isNl = wrapCharIsNl(s, idx, n, b0);
+            let cw = if (isNl) 0.0 else charWidthFactorFast(s, idx, n, b0, isMono) * sz;
+            let noBreak = wrapCharNoBreak(s, idx, n, b0);
             let effLimit = if (noBreak) noBreakLimit else limit;
             let overF = floatGtFlag(prevW + cw, effLimit);
             let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
@@ -520,7 +522,6 @@ pub verified def wrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: String):
     let limit = maxFloat(sz * 1.5, maxW);
     let noBreakLimit = limit + sz * 0.95;
     let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-    let lut = asciiPropWidthLut;
     let n = strLen(s);
     if (n == 0) ([""], 0.0)
     else {
@@ -535,23 +536,13 @@ pub verified def wrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: String):
         {
             let idx = @cur;
             let ls = @lineStart;
-            let b0 = strByteAt(s, idx) & 255;
+            let b0 = strByteU8(s, idx);
             let prevW = @curW;
             let curLines = @linesRev;
-            let isCjk3 = b0 >= 228 && b0 <= 233 && idx < n - 2;
-            let isAsc = b0 < 128;
-            let slowCp = if (isCjk3 || isAsc) 0 else utf8CpFromLead(s, idx, n, b0);
-            let isNl = if (isAsc) b0 == 10 else if (isCjk3) false else slowCp == 10;
-            let nextIdx = if (isCjk3) idx + 3 else if (isAsc) idx + 1 else utf8NextFromLead(b0, idx, n);
-            let cw =
-                if (isCjk3) sz
-                else if (isAsc) (if (isNl) 0.0 else (if (isMono) 0.60 else asciiWidthAt(lut, b0)) * sz)
-                else if (isNl) 0.0
-                else codepointWidthFactor(slowCp, isMono) * sz;
-            let noBreak =
-                if (isCjk3) false
-                else if (isAsc) (b0 == 44 || b0 == 46 || b0 == 33 || b0 == 63)
-                else isCjkNoBreakStart(slowCp);
+            let nextIdx = utf8StepIdx(b0, idx, n);
+            let isNl = wrapCharIsNl(s, idx, n, b0);
+            let cw = if (isNl) 0.0 else charWidthFactorFast(s, idx, n, b0, isMono) * sz;
+            let noBreak = wrapCharNoBreak(s, idx, n, b0);
             let effLimit = if (noBreak) noBreakLimit else limit;
             let overF = floatGtFlag(prevW + cw, effLimit);
             let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
@@ -605,14 +596,17 @@ data ParaWrapEntry {
     pweMaxLineW: Float,
 }
 
+def widthCacheLock: AtomicInt = atomicNew(0)
 def widthHotBuckets: Cell (Map Int (Map String WidthCacheEntry)) = cell mapNew()
 def widthWarmBuckets: Cell (Map Int (Map String WidthCacheEntry)) = cell mapNew()
 def widthCacheEntries: Cell Int = cell 0
 
+def paraMeasCacheLock: AtomicInt = atomicNew(0)
 def paraMeasHotBuckets: Cell (Map Int (Map String ParaMeasureEntry)) = cell mapNew()
 def paraMeasWarmBuckets: Cell (Map Int (Map String ParaMeasureEntry)) = cell mapNew()
 def paraMeasCacheEntries: Cell Int = cell 0
 
+def paraWrapCacheLock: AtomicInt = atomicNew(0)
 def paraWrapHotBuckets: Cell (Map Int (Map String ParaWrapEntry)) = cell mapNew()
 def paraWrapWarmBuckets: Cell (Map Int (Map String ParaWrapEntry)) = cell mapNew()
 def paraWrapCacheEntries: Cell Int = cell 0
@@ -674,12 +668,12 @@ verified def putParaWrapHot(wk: Int, s: String, e: ParaWrapEntry): Void = {
     paraWrapCacheEntries <- @paraWrapCacheEntries + 1
 }
 
-/// Cached exact `measureTextWidth` (2-generation strictly bounded cache; empty/NaN/Inf/long strings bypass cleanly).
+/// Cached exact `measureTextWidth` (thread-safe 2-generation bounded cache; empty/NaN/Inf/long/contended bypass cleanly).
 pub verified def cachedMeasureTextWidth(font: FontSpec, s: String): Float = {
     let n = strLen(s);
     let sz = font.fsSize;
     if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0)) measureTextWidth(font, s)
-    else {
+    else if (atomicCas(widthCacheLock, 0, 1)) {
         let isMono = match font.fsFamily { FontMono -> true, _ -> false };
         let fk = textFontCacheKey(isMono, sz);
         let hitHot = match mapGet(@widthHotBuckets, fk) {
@@ -689,7 +683,7 @@ pub verified def cachedMeasureTextWidth(font: FontSpec, s: String): Float = {
             },
             None -> None,
         };
-        match hitHot {
+        let res = match hitHot {
             Some(w) -> w,
             None -> {
                 let hitWarm = match mapGet(@widthWarmBuckets, fk) {
@@ -711,16 +705,20 @@ pub verified def cachedMeasureTextWidth(font: FontSpec, s: String): Float = {
                     },
                 }
             },
-        }
+        };
+        atomicStore(widthCacheLock, 0);
+        res
+    } else {
+        measureTextWidth(font, s)
     }
 }
 
-/// Cached exact `measureWrappedParagraph` (zero-slice measurement with O(1) hit on repeated scroll/typing frames).
+/// Cached exact `measureWrappedParagraph` (thread-safe zero-slice measurement with O(1) hit on repeated frames).
 pub verified def cachedMeasureWrappedParagraph(font: FontSpec, maxW: Float, s: String): (Int, Float) = {
     let n = strLen(s);
     let sz = font.fsSize;
     if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) measureWrappedParagraph(font, maxW, s)
-    else {
+    else if (atomicCas(paraMeasCacheLock, 0, 1)) {
         let isMono = match font.fsFamily { FontMono -> true, _ -> false };
         let wk = textWrapCacheKey(isMono, sz, maxW);
         let hitHot = match mapGet(@paraMeasHotBuckets, wk) {
@@ -730,8 +728,8 @@ pub verified def cachedMeasureWrappedParagraph(font: FontSpec, maxW: Float, s: S
             },
             None -> None,
         };
-        match hitHot {
-            Some(res) -> res,
+        let res = match hitHot {
+            Some(r) -> r,
             None -> {
                 let hitWarm = match mapGet(@paraMeasWarmBuckets, wk) {
                     Some(wb) -> match mapGet(wb, s) {
@@ -752,16 +750,20 @@ pub verified def cachedMeasureWrappedParagraph(font: FontSpec, maxW: Float, s: S
                     },
                 }
             },
-        }
+        };
+        atomicStore(paraMeasCacheLock, 0);
+        res
+    } else {
+        measureWrappedParagraph(font, maxW, s)
     }
 }
 
-/// Cached exact `wrapTextLinesWithWidth` for visible paragraphs (eliminates repeated `strSlice` + wrapping on redraws).
+/// Cached exact `wrapTextLinesWithWidth` for visible paragraphs (thread-safe 2-generation cache).
 pub verified def cachedWrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: String): (List String, Float) = {
     let n = strLen(s);
     let sz = font.fsSize;
     if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) wrapTextLinesWithWidth(font, maxW, s)
-    else {
+    else if (atomicCas(paraWrapCacheLock, 0, 1)) {
         let isMono = match font.fsFamily { FontMono -> true, _ -> false };
         let wk = textWrapCacheKey(isMono, sz, maxW);
         let hitHot = match mapGet(@paraWrapHotBuckets, wk) {
@@ -771,8 +773,8 @@ pub verified def cachedWrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: St
             },
             None -> None,
         };
-        match hitHot {
-            Some(res) -> res,
+        let res = match hitHot {
+            Some(r) -> r,
             None -> {
                 let hitWarm = match mapGet(@paraWrapWarmBuckets, wk) {
                     Some(wb) -> match mapGet(wb, s) {
@@ -793,7 +795,11 @@ pub verified def cachedWrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: St
                     },
                 }
             },
-        }
+        };
+        atomicStore(paraWrapCacheLock, 0);
+        res
+    } else {
+        wrapTextLinesWithWidth(font, maxW, s)
     }
 }
 
@@ -900,6 +906,7 @@ pub data PersistStrTable {
     pstLen: Cell Int,
     pstSyncedLen: Cell Int,
     pstNeedReset: Cell Bool,
+    pstOutWords: Cell (MutArray Int64),
 }
 
 pub verified def persistStrTableNew(): PersistStrTable = PersistStrTable {
@@ -908,6 +915,7 @@ pub verified def persistStrTableNew(): PersistStrTable = PersistStrTable {
     pstLen: cell 0,
     pstSyncedLen: cell 0,
     pstNeedReset: cell true,
+    pstOutWords: cell arrayNewZeroed(512),
 }
 
 pub verified def persistStrTableReset(tbl: PersistStrTable): Void = {
@@ -974,72 +982,109 @@ verified def copyStrSliceArr(src: MutArray String, startIdx: Int, count: Int): M
 verified def remapStrIdx(remap: MutArray Int, oldIdx: Int): Int =
     if (oldIdx >= 0 && oldIdx < arrayLen(remap)) arrayGet(remap, oldIdx) else oldIdx
 
+verified def remapDrawListStep(words: MutArray Int64, cw: Int, wc: Int, remap: MutArray Int): Int
+    requires 0 <= cw && cw < wc && wc <= arrayLen(words)
+    ensures r -> cw < r && r <= wc
+= {
+    let h = arrayGet(words, cw);
+    let op = unpackLo32(h);
+    let aux = unpackHi32(h);
+    let step =
+        if (op == 1) 3
+        else if (op == 2) 11
+        else if (op == 3) 10
+        else if (op == 4) 7
+        else if (op == 5) 7
+        else if (op == 6) {
+            if (aux >= 0 && aux <= 1073741820) 3 + aux * 2 else wc - cw
+        } else if (op == 7) {
+            if (aux >= 0 && aux <= 715827880) 3 + aux * 3 else wc - cw
+        } else if (op == 8) {
+            arraySet(words, cw, packI32Pair(8, remapStrIdx(remap, aux)));
+            5
+        } else if (op == 9) {
+            arraySet(words, cw, packI32Pair(9, remapStrIdx(remap, aux)));
+            7
+        } else if (op == 10) 5
+        else if (op == 11) 1
+        else if (op == 12) 6
+        else if (op == 13) 1
+        else if (op == 14) {
+            arraySet(words, cw, packI32Pair(14, remapStrIdx(remap, aux)));
+            if (cw + 1 < wc) {
+                let h1 = arrayGet(words, cw + 1);
+                let vIdx = remapStrIdx(remap, unpackLo32(h1));
+                let pIdx = remapStrIdx(remap, unpackHi32(h1));
+                arraySet(words, cw + 1, packI32Pair(vIdx, pIdx))
+            } else ();
+            10
+        } else if (op == 15) 1
+        else if (op == 16) 4
+        else wc - cw;
+    if (step > 0 && cw <= wc - step) cw + step else wc
+}
+
 verified def remapDrawListWords(words: MutArray Int64, rawWordCount: Int, remap: MutArray Int): Void = {
     let wCap = arrayLen(words);
     let wc = if (rawWordCount < 0) 0 else if (rawWordCount > wCap) wCap else rawWordCount;
     let w = cell 0;
     while (@w < wc)
-        invariant 0 <= @w && @w <= wc
+        invariant 0 <= @w && @w <= wc && wc <= arrayLen(words)
         decreases wc - @w
     {
-        let cw = @w;
-        let h = arrayGet(words, cw);
-        let op = unpackLo32(h);
-        let aux = unpackHi32(h);
-        let step =
-            if (op == 1) 3
-            else if (op == 2) 11
-            else if (op == 3) 10
-            else if (op == 4) 7
-            else if (op == 5) 7
-            else if (op == 6) {
-                if (aux >= 0 && aux <= 1073741820) 3 + aux * 2 else wc - cw
-            } else if (op == 7) {
-                if (aux >= 0 && aux <= 715827880) 3 + aux * 3 else wc - cw
-            } else if (op == 8) {
-                arraySet(words, cw, packI32Pair(8, remapStrIdx(remap, aux)));
-                5
-            } else if (op == 9) {
-                arraySet(words, cw, packI32Pair(9, remapStrIdx(remap, aux)));
-                7
-            } else if (op == 10) 5
-            else if (op == 11) 1
-            else if (op == 12) 6
-            else if (op == 13) 1
-            else if (op == 14) {
-                arraySet(words, cw, packI32Pair(14, remapStrIdx(remap, aux)));
-                if (cw + 1 < wc) {
-                    let h1 = arrayGet(words, cw + 1);
-                    let vIdx = remapStrIdx(remap, unpackLo32(h1));
-                    let pIdx = remapStrIdx(remap, unpackHi32(h1));
-                    arraySet(words, cw + 1, packI32Pair(vIdx, pIdx))
-                } else ();
-                10
-            } else if (op == 15) 1
-            else if (op == 16) 4
-            else wc - cw;
-        let nextW = if (step > 0 && cw <= wc - step) cw + step else wc;
-        w <- nextW
+        w <- remapDrawListStep(words, @w, wc, remap)
     }
 }
 
-/// Remap `words`' string indices in-place against `tbl` and return `(deltaArr, encodedStrCount)`.
+verified def ensurePersistOutWords(tbl: PersistStrTable, need: Int): MutArray Int64 = {
+    let cur = @tbl.pstOutWords;
+    let cap = arrayLen(cur);
+    if (need <= cap) cur
+    else {
+        let nextCap = if (need <= 1073741823) maxInt(512, need * 2) else need;
+        let arr: MutArray Int64 = arrayNewZeroed(nextCap);
+        tbl.pstOutWords <- arr;
+        arr
+    }
+}
+
+verified def copyAndRemapWords(src: MutArray Int64, dst: MutArray Int64, rawWordCount: Int, remap: MutArray Int): Void = {
+    let sCap = arrayLen(src);
+    let dCap = arrayLen(dst);
+    let lim = if (sCap < dCap) sCap else dCap;
+    let wc = if (rawWordCount < 0) 0 else if (rawWordCount > lim) lim else rawWordCount;
+    let ci = cell 0;
+    while (@ci < wc)
+        invariant 0 <= @ci && @ci <= wc && wc <= sCap && wc <= dCap
+        decreases wc - @ci
+    {
+        let k = @ci;
+        arraySet(dst, k, arrayGet(src, k));
+        ci <- k + 1
+    };
+    remapDrawListWords(dst, wc, remap)
+}
+
+/// Remap `words`' string indices into `tbl`'s reusable output buffer (leaving caller's `words` intact)
+/// and return `(outWords, deltaArr, encodedStrCount)`.
 /// Negative `encodedStrCount` encodes `(resetBit, deltaCount)` via `-(deltaCount * 2 + resetBit + 1)`.
 /// If a single frame would overflow the 32-bit negative encoding range, falls back cleanly to legacy
-/// full-table delivery `(strs, strCount)` and resets `tbl`.
+/// full-table delivery `(words, strs, strCount)` and resets `tbl`.
 pub verified def persistStrTableApply(
     tbl: PersistStrTable,
     words: MutArray Int64,
     wordCount: Int,
     strs: MutArray String,
     strCount: Int
-): (MutArray String, Int) = {
+): (MutArray Int64, MutArray String, Int) = {
     let sCap = arrayLen(strs);
     let nStr = if (strCount < 0) 0 else if (strCount > sCap) sCap else strCount;
+    let wCap = arrayLen(words);
+    let wc = if (wordCount < 0) 0 else if (wordCount > wCap) wCap else wordCount;
     // If single frame alone exceeds safe 32-bit negative delta encoding, fall back cleanly to legacy full table
     if (nStr > 536870900) {
         persistStrTableReset(tbl);
-        (strs, nStr)
+        (words, strs, nStr)
     } else {
         if (@tbl.pstLen >= 4096 || (@tbl.pstLen > 536870900 - nStr)) {
             persistStrTableReset(tbl)
@@ -1055,7 +1100,6 @@ pub verified def persistStrTableApply(
             arraySet(remap, k, persistIntern(tbl, s));
             i <- k + 1
         };
-        remapDrawListWords(words, wordCount, remap);
         let curLen = @tbl.pstLen;
         let synced0 = @tbl.pstSyncedLen;
         let reset = @tbl.pstNeedReset;
@@ -1063,14 +1107,16 @@ pub verified def persistStrTableApply(
         let deltaCount = if (curLen > startIdx) curLen - startIdx else 0;
         if (deltaCount > 536870900) {
             persistStrTableReset(tbl);
-            (strs, nStr)
+            (words, strs, nStr)
         } else {
+            let outWords = ensurePersistOutWords(tbl, wc);
+            copyAndRemapWords(words, outWords, wc, remap);
             let resetBit = if (reset) 1 else 0;
             tbl.pstSyncedLen <- curLen;
             tbl.pstNeedReset <- false;
             let encoded = -(deltaCount * 2 + resetBit + 1);
-            if (deltaCount == 0) (emptyStrArr, encoded)
-            else (copyStrSliceArr(@tbl.pstArr, startIdx, deltaCount), encoded)
+            if (deltaCount == 0) (outWords, emptyStrArr, encoded)
+            else (outWords, copyStrSliceArr(@tbl.pstArr, startIdx, deltaCount), encoded)
         }
     }
 }
@@ -1489,15 +1535,18 @@ verified def writePolygonXYWords(
         arraySet(arr, base, packI32Pair(6, n));
         arraySet(arr, base + 1, packI32Pair(fillCol, strokeCol));
         arraySet(arr, base + 2, floatToBits64(strokeW));
+        let arrLen = arrayLen(arr);
         let i = cell 0;
         while (@i < n)
-            invariant 0 <= @i && @i <= n && n <= arrayLen(xs) && n <= arrayLen(ys) && base + 3 + n * 2 <= arrayLen(arr)
+            invariant 0 <= @i && @i <= n && n <= arrayLen(xs) && n <= arrayLen(ys) && arrLen == arrayLen(arr) && base >= 0 && base + 3 + n * 2 <= arrLen
             decreases n - @i
         {
             let idx = @i;
             let k = base + 3 + idx * 2;
-            arraySet(arr, k, floatToBits64(arrayGet(xs, idx)));
-            arraySet(arr, k + 1, floatToBits64(arrayGet(ys, idx)));
+            if (k >= 0 && k < arrLen - 1) {
+                arraySet(arr, k, floatToBits64(arrayGet(xs, idx)));
+                arraySet(arr, k + 1, floatToBits64(arrayGet(ys, idx)))
+            } else ();
             i <- idx + 1
         };
         true

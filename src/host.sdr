@@ -22,8 +22,8 @@ pub verified def persistHostBridge(inner: HostBridge): HostBridge = {
     let persistTbl = persistStrTableNew();
     MkHostBridge {
         hbPresent: (w, wc, s, sc) -> {
-            let (deltaStrs, encodedSc) = persistStrTableApply(persistTbl, w, wc, s, sc);
-            inner.hbPresent(w, wc, deltaStrs, encodedSc)
+            let (outWords, deltaStrs, encodedSc) = persistStrTableApply(persistTbl, w, wc, s, sc);
+            inner.hbPresent(outWords, wc, deltaStrs, encodedSc)
         },
         hbSetCursor: inner.hbSetCursor,
         hbFocusIme: inner.hbFocusIme,
