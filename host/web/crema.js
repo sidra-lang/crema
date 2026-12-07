@@ -61,18 +61,54 @@ function deriveGlueUrl(resolvedWasmUrl) {
   }
 }
 
-function wrapInstanceExports(rawExports) {
+function wrapInstanceExports(rawExports, wasmMod) {
   const wrapped = Object.assign(Object.create(null), rawExports);
+  const rawBound = wasmMod && wasmMod.wasmExports ? wasmMod.wasmExports : null;
+  if (wasmMod) {
+    // Delegate custom app exports (e.g. `tf_*`) to Sidra's generated JS-marshaling glue wrappers
+    // so JS strings / Int64 arguments and return values marshal cleanly across WasmGC, unless the
+    // caller explicitly overrode `rawExports[key]` on the returned instance.
+    for (const key of Object.keys(wasmMod)) {
+      if (
+        key === "instantiate" ||
+        key === "instantiateSync" ||
+        key === "wasmExports" ||
+        key === "default" ||
+        key === "main" ||
+        key.startsWith("crema_")
+      ) {
+        continue;
+      }
+      if (
+        typeof wasmMod[key] === "function" &&
+        typeof rawExports[key] === "function" &&
+        (!rawBound || rawExports[key] === rawBound[key])
+      ) {
+        wrapped[key] = wasmMod[key];
+      }
+    }
+  }
   const toWasmStr =
-    typeof rawExports.__sidra_str_new === "function" &&
-    typeof rawExports.__sidra_str_set === "function"
+    rawExports.__sidra_mem &&
+    typeof rawExports.__sidra_mem_ensure === "function" &&
+    typeof rawExports.__sidra_str_from_mem === "function"
       ? (s) => {
           const u = TEXT_ENCODER.encode(s == null ? "" : String(s));
-          const ref = rawExports.__sidra_str_new(u.length);
-          for (let i = 0; i < u.length; i++) rawExports.__sidra_str_set(ref, i, u[i]);
-          return ref;
+          if (u.length > 0) {
+            rawExports.__sidra_mem_ensure(u.length);
+            new Uint8Array(rawExports.__sidra_mem.buffer, 0, u.length).set(u);
+          }
+          return rawExports.__sidra_str_from_mem(u.length);
         }
-      : (s) => (s == null ? "" : String(s));
+      : typeof rawExports.__sidra_str_new === "function" &&
+          typeof rawExports.__sidra_str_set === "function"
+        ? (s) => {
+            const u = TEXT_ENCODER.encode(s == null ? "" : String(s));
+            const ref = rawExports.__sidra_str_new(u.length);
+            for (let i = 0; i < u.length; i++) rawExports.__sidra_str_set(ref, i, u[i]);
+            return ref;
+          }
+        : (s) => (s == null ? "" : String(s));
 
   if (typeof rawExports.crema_step_frame === "function") {
     wrapped.crema_step_frame = (dt, w, h) => rawExports.crema_step_frame(dt, w, h) !== 0;
@@ -2229,6 +2265,7 @@ export async function mountCremaApp(options = {}) {
     renderCanvas = canvas;
   };
 
+  try {
   const createGlRenderer = (targetCanvas) => {
     const gl = targetCanvas.getContext("webgl2", glAttrs);
     if (!gl || typeof gl.createProgram !== "function" || typeof gl.drawArraysInstanced !== "function") {
@@ -2335,7 +2372,6 @@ export async function mountCremaApp(options = {}) {
     return false;
   };
 
-  try {
   if (options.renderer !== "2d" && canvas && typeof canvas.getContext === "function" && probeWebGL2Shaders()) {
     try {
       glRenderer = createGlRenderer(canvas);
@@ -3156,7 +3192,7 @@ export async function mountCremaApp(options = {}) {
 
   wasmExports =
     wasmInstance && wasmInstance.exports
-      ? wrapInstanceExports(wasmInstance.exports)
+      ? wrapInstanceExports(wasmInstance.exports, wasmMod)
       : wasmMod;
   if (options.beforeInit) {
     await options.beforeInit({ exports: wasmExports, readStr, writeStr, invokeWasm, cssW, cssH: layoutH });
