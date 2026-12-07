@@ -309,7 +309,7 @@ for (const ch of ["H", "e", "l", "l", "o"]) {
 assert.equal(imeInput.value, "Hello", "sequential typing must produce Hello, not elloH");
 assert.equal(imeInput.selectionStart, 5, "caret must stay at end (5) after sequential typing");
 
-// 10. P0 regression: compositionend("你好") + repaintCachedFrame() must NOT revert to "ni"
+// 10. P0/P1 regression: compositionend("你好") + repaintCachedFrame() + canvas resize MUST NOT revert to "ni"
 emitImeFrame("note-input", "ni", 8);
 imeInput.dispatchEvent("compositionstart");
 imeInput.value = "ni";
@@ -318,6 +318,13 @@ imeInput.value = "你好";
 imeInput.setSelectionRange(2, 2);
 imeInput.dispatchEvent("compositionend");
 assert.equal(imeInput.value, "你好", "compositionend must keep 你好 and not revert to stale snapshot ni");
+fillTextCalls.length = 0;
+globalThis.window.devicePixelRatio = 1.5;
+globalThis.window.dispatchEvent("resize");
+assert.equal(canvas.width, 1440, "resize must actually reallocate canvas backing store");
+assert.ok(fillTextCalls.length > 0, "resize must actually run forced cached repaint");
+assert.equal(imeInput.value, "你好", "canvas resize forced repaint before next app present must NOT overwrite committed 你好 with stale ni");
+assert.equal(imeInput.selectionStart, 2, "canvas resize forced repaint must preserve live IME caret position");
 capturedEnv.imports.crema_host_blur_ime();
 
 // 11. Relative wasmUrl resolution (bare "studio.wasm" & "./studio.wasm" against document.baseURI, no options.module)

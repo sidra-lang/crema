@@ -638,6 +638,11 @@ def testPerfUpgradesAndParity(): Result Void String = {
     drawCatmullTapered(dlCatStroke, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4, 6.0, 1.0, 0x2563EBFF, 0x1E293BFF, 1.5);
     assertTrue("drawCatmullTapered stroked emits 26-vert OP_POLYGON", dlCmdCount(dlCatStroke) == 1 && unpackLo32(dlWordAt(dlCatStroke, 0)) == opPolygon() && unpackHi32(dlWordAt(dlCatStroke, 0)) == 26)?;
 
+    // 2-point Catmull-Rom parity: matches sampleCatmullRom (2 endpoints -> 4-vert tapered polygon)
+    let dlCatTwo = drawListNew();
+    drawCatmullTapered(dlCatTwo, [vec2(0.0, 0.0), vec2(40.0, 0.0)], 6, 8.0, 2.0, 0x2563EB80, 0, 0.0);
+    assertTrue("drawCatmullTapered 2-point matches sampleCatmullRom 2 endpoints (4-vert polygon)", dlCmdCount(dlCatTwo) == 1 && unpackHi32(dlWordAt(dlCatTwo, 0)) == 4)?;
+
     // 5. Astra P1 layout regressions: fixed-width ElBox non-stretch child & fixed-height ElRow non-stretch child
     let th = themeLight();
     let fctx = MkUiFrameCtx {
@@ -709,12 +714,21 @@ def testParallelTextMeasure(): Result Void String = {
     let t1 = spawn(() -> runParallelMeasureWorker(1));
     let t2 = spawn(() -> runParallelMeasureWorker(2));
     let t3 = spawn(() -> runParallelMeasureWorker(3));
+    let tEl = spawn(() -> {
+        let el: Element Int = col([], [
+            textAligned(fontSans(14.0, 500), AlignLeft, 0x111111FF, "Parallel Label"),
+            paragraph(fontSans(14.0, 400), 20.0, 0x111111FF, "并发布局测量测试文本"),
+        ]);
+        let (w, h) = measureElement(el, 180.0, 100.0);
+        w > 0.0 && h > 0.0
+    });
     let r0 = runParallelMeasureWorker(0);
     let r1 = await(t1);
     let r2 = await(t2);
     let r3 = await(t3);
-    assertTrue("4-thread parallel text measurement, truncation & wrapping is Send and race-free", r0 && r1 && r2 && r3)?;
-    printLn("  [PASS] crema.gfx: 4-thread parallel Send text measurement, truncation & wrapping");
+    let rEl = await(tEl);
+    assertTrue("4-thread parallel text measurement & measureElement are Send and race-free", r0 && r1 && r2 && r3 && rEl)?;
+    printLn("  [PASS] crema.gfx & crema.ui: 4-thread parallel Send text & measureElement verification");
     Ok(())
 }
 

@@ -350,6 +350,14 @@ verified def vecNthClamped(arr: MutArray Vec2, idx: Int): Vec2
     requires arrayLen(arr) > 0
 = arrayGet(arr, clampInt(0, arrayLen(arr) - 1, idx))
 
+verified def catmullSubdivs(segs: Int, subdivsPerSeg: Int): Int
+    requires segs >= 1
+    ensures r -> r >= 2 && (segs <= 134217727 ==> r <= 268435455 / segs)
+= {
+    let maxSub = maxInt(2, 268435455 / segs);
+    clampInt(2, maxSub, subdivsPerSeg)
+}
+
 pub verified def sampleCatmullRom(pts: List Vec2, subdivsPerSeg: Int): List Vec2 = {
     let n = listLen(pts);
     if (n <= 2) pts
@@ -371,8 +379,7 @@ pub verified def sampleCatmullRom(pts: List Vec2, subdivsPerSeg: Int): List Vec2
             k <- if (ck < n) ck + 1 else ck;
             cur <- nextCur
         };
-        let maxSub = maxInt(2, (2147483647 - 1) / (n - 1));
-        let subs = clampInt(2, maxSub, subdivsPerSeg);
+        let subs = catmullSubdivs(n - 1, subdivsPerSeg);
         let invSubs = 1.0 / intToFloat(subs);
         let outRev: Cell (List Vec2) = cell Nil;
         let seg = cell 0;
@@ -493,49 +500,57 @@ pub verified def drawCatmullTapered(
             cur <- nextCur
         };
         let segs = n - 1;
-        let maxSubBySegs = maxInt(2, 1048575 / segs);
-        let subs = clampInt(2, maxSubBySegs, subdivsPerSeg);
-        let sampleCount = if (segs <= 268435455 / subs) segs * subs + 1 else 268435456;
+        let subs = if (n == 2) 1 else catmullSubdivs(segs, subdivsPerSeg);
+        let sampleCount = if (n == 2) 2 else if (segs <= 268435455 / subs) segs * subs + 1 else 0;
         if (sampleCount >= 2 && sampleCount <= 268435456) {
             let cxArr = arrayNew(sampleCount, 0.0);
             let cyArr = arrayNew(sampleCount, 0.0);
-            let invSubs = 1.0 / intToFloat(subs);
-            let outIdx = cell 0;
-            let seg = cell 0;
-            while (@seg < n - 1)
-                invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n && @outIdx >= 0 && @outIdx <= sampleCount
-            {
-                let s = @seg;
-                let p0 = vecNthClamped(arr, s - 1);
-                let p1 = vecNthClamped(arr, s);
-                let p2 = vecNthClamped(arr, s + 1);
-                let p3 = vecNthClamped(arr, s + 2);
-                let ax = 2.0 * p1.vx;
-                let bx = 0.0 - p0.vx + p2.vx;
-                let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
-                let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
-                let ay = 2.0 * p1.vy;
-                let by = 0.0 - p0.vy + p2.vy;
-                let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
-                let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
-                let stepIdx = cell 0;
-                let maxStep = if (s == n - 2) subs else subs - 1;
-                while (@stepIdx <= maxStep)
-                    invariant 0 <= @stepIdx && @stepIdx <= maxStep + 1 && @outIdx >= 0 && @outIdx <= sampleCount
+            if (n == 2) {
+                let p0 = vecNthClamped(arr, 0);
+                let p1 = vecNthClamped(arr, 1);
+                arraySet(cxArr, 0, p0.vx);
+                arraySet(cyArr, 0, p0.vy);
+                arraySet(cxArr, 1, p1.vx);
+                arraySet(cyArr, 1, p1.vy)
+            } else {
+                let invSubs = 1.0 / intToFloat(subs);
+                let outIdx = cell 0;
+                let seg = cell 0;
+                while (@seg < n - 1)
+                    invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n && @outIdx >= 0 && @outIdx <= sampleCount
                 {
-                    let st = @stepIdx;
-                    let oi = @outIdx;
-                    if (oi < sampleCount) {
-                        let t = intToFloat(st) * invSubs;
-                        let t2 = t * t;
-                        let t3 = t2 * t;
-                        arraySet(cxArr, oi, 0.5 * (ax + bx * t + cx * t2 + dx * t3));
-                        arraySet(cyArr, oi, 0.5 * (ay + by * t + cy * t2 + dy * t3));
-                        outIdx <- oi + 1
-                    } else ();
-                    stepIdx <- st + 1
-                };
-                seg <- s + 1
+                    let s = @seg;
+                    let p0 = vecNthClamped(arr, s - 1);
+                    let p1 = vecNthClamped(arr, s);
+                    let p2 = vecNthClamped(arr, s + 1);
+                    let p3 = vecNthClamped(arr, s + 2);
+                    let ax = 2.0 * p1.vx;
+                    let bx = 0.0 - p0.vx + p2.vx;
+                    let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
+                    let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
+                    let ay = 2.0 * p1.vy;
+                    let by = 0.0 - p0.vy + p2.vy;
+                    let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
+                    let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
+                    let stepIdx = cell 0;
+                    let maxStep = if (s == n - 2) subs else subs - 1;
+                    while (@stepIdx <= maxStep)
+                        invariant 0 <= @stepIdx && @stepIdx <= maxStep + 1 && @outIdx >= 0 && @outIdx <= sampleCount
+                    {
+                        let st = @stepIdx;
+                        let oi = @outIdx;
+                        if (oi < sampleCount) {
+                            let t = intToFloat(st) * invSubs;
+                            let t2 = t * t;
+                            let t3 = t2 * t;
+                            arraySet(cxArr, oi, 0.5 * (ax + bx * t + cx * t2 + dx * t3));
+                            arraySet(cyArr, oi, 0.5 * (ay + by * t + cy * t2 + dy * t3));
+                            outIdx <- oi + 1
+                        } else ();
+                        stepIdx <- st + 1
+                    };
+                    seg <- s + 1
+                }
             };
             let invNm1 = 1.0 / intToFloat(sampleCount - 1);
             let dW = endHalfW - startHalfW;

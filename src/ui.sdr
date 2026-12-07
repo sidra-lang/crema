@@ -13,9 +13,9 @@ use crema.gfx.{
     FontFamily, FontSans, FontSerif,
     TextAlign, AlignLeft, AlignCenter, AlignRight,
     FontSpec, fontSans, fontSerif, fontMono,
-    measureTextWidth, cachedMeasureTextWidth, truncateWithEllipsis,
+    measureTextWidth, truncateWithEllipsis,
     wrapTextLines, wrapTextLinesWithWidth,
-    cachedMeasureWrappedParagraph, cachedWrapTextLinesWithWidth,
+    measureWrappedParagraph, cachedWrapTextLinesWithWidth,
     DrawList, drawCard, drawRect, drawFillRect, drawProgressBar,
     drawText, drawImage, pushClip, popClip, emitImeInput
 }
@@ -944,12 +944,12 @@ verified def rowShrinkTier(el: Element msg): Int =
 
 verified def measureShrunkRowChildH(el: Element msg, allocW: Float, fallbackH: Float): Float = match el {
     ElParagraph(fn, lineH, _, txt) -> {
-        let (nLines, _) = cachedMeasureWrappedParagraph(fn, maxFloat(0.0, allocW), txt);
+        let (nLines, _) = measureWrappedParagraph(fn, maxFloat(0.0, allocW), txt);
         intToFloat(nLines) * maxFloat(fn.fsSize * 1.2, lineH)
     },
     ElBox(st, ElParagraph(fn, lineH, _, txt)) -> {
         let iw = maxFloat(0.0, allocW - st.bsPadL - st.bsPadR);
-        let (nLines, _) = cachedMeasureWrappedParagraph(fn, iw, txt);
+        let (nLines, _) = measureWrappedParagraph(fn, iw, txt);
         intToFloat(nLines) * maxFloat(fn.fsSize * 1.2, lineH) + st.bsPadT + st.bsPadB
     },
     _ -> fallbackH,
@@ -1089,12 +1089,12 @@ verified def measuredGrowY(m: MeasuredEl msg): Float = match m {
 
 verified def measureShrunkMeasuredChildH(m: MeasuredEl msg, allocW: Float, fallbackH: Float): Float = match m {
     MePara(_, _, fn, lineH, _, txt, _, _, _) -> {
-        let (nLines, _) = cachedMeasureWrappedParagraph(fn, maxFloat(0.0, allocW), txt);
+        let (nLines, _) = measureWrappedParagraph(fn, maxFloat(0.0, allocW), txt);
         intToFloat(nLines) * maxFloat(fn.fsSize * 1.2, lineH)
     },
     MeBox(_, _, _, st, MePara(_, _, fn, lineH, _, txt, _, _, _)) -> {
         let iw = maxFloat(0.0, allocW - st.bsPadL - st.bsPadR);
-        let (nLines, _) = cachedMeasureWrappedParagraph(fn, iw, txt);
+        let (nLines, _) = measureWrappedParagraph(fn, iw, txt);
         intToFloat(nLines) * maxFloat(fn.fsSize * 1.2, lineH) + st.bsPadT + st.bsPadB
     },
     MePlain(_, _, el) -> measureShrunkRowChildH(el, allocW, fallbackH),
@@ -1140,9 +1140,9 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
     else match el {
         ElEmpty -> MePlain(0.0, 0.0, el),
         ElSpacer(w, h, _) -> MePlain(w, h, el),
-        ElText(fn, _, _, txt) -> MePlain(if (needW) cachedMeasureTextWidth(fn, txt) + 2.0 else 0.0, fn.fsSize * 1.35, el),
+        ElText(fn, _, _, txt) -> MePlain(if (needW) measureTextWidth(fn, txt) + 2.0 else 0.0, fn.fsSize * 1.35, el),
         ElParagraph(fn, lineH, col, txt) -> {
-            let (n, maxLineW) = cachedMeasureWrappedParagraph(fn, availW, txt);
+            let (n, maxLineW) = measureWrappedParagraph(fn, availW, txt);
             let mw = minFloat(availW, maxLineW + 2.0);
             let mh = intToFloat(n) * maxFloat(fn.fsSize * 1.2, lineH);
             MePara(mw, mh, fn, lineH, col, txt, Nil, availW, maxLineW)
@@ -1158,7 +1158,7 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
             el
         ),
         ElButton(_, st, _, fn, _, lbl, _) -> {
-            let cw = if (needW && !isKnownAxis(st.bsWidth)) cachedMeasureTextWidth(fn, lbl) + st.bsPadL + st.bsPadR + 4.0 else 0.0;
+            let cw = if (needW && !isKnownAxis(st.bsWidth)) measureTextWidth(fn, lbl) + st.bsPadL + st.bsPadR + 4.0 else 0.0;
             let ch = fn.fsSize * 1.35 + st.bsPadT + st.bsPadB;
             MePlain(
                 resolveIntrinsicAxis(st.bsWidth, cw, availW, st.bsMinW, st.bsMaxW),

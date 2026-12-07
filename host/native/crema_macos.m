@@ -498,22 +498,31 @@ static NSString * const kCremaMetalShaderSource = @""
 "        return float4(outRgb, outA);\n"
 "    }\n"
 "\n"
-"    // Mode 3: Oriented Capsule Line (exact local space + optional 5px dashed fallback)\n"
+"    // Mode 3: Oriented Capsule Line (unified single-pass round caps + analytic 5px/5px dashed SDF in local space)\n"
 "    if (mode < 3.5f) {\n"
 "        float segLen = in.params.x;\n"
 "        float halfW = in.params.y * 0.5f;\n"
 "        float dashed = in.params.z;\n"
 "        float2 p = in.localPos - float2(halfW, halfW);\n"
-"        float clampedX = clamp(p.x, 0.0f, segLen);\n"
-"        float d = length(p - float2(clampedX, 0.0f)) - halfW;\n"
+"        float d;\n"
+"        if (dashed > 0.5f) {\n"
+"            float maxK = floor(max(0.0f, segLen - 1e-4f) / 10.0f);\n"
+"            float k0 = clamp(floor(p.x / 10.0f), 0.0f, maxK);\n"
+"            float dBest = 1e9f;\n"
+"            for (int di = -1; di <= 1; di++) {\n"
+"                float k = clamp(k0 + float(di), 0.0f, maxK);\n"
+"                float a = k * 10.0f;\n"
+"                float b = min(segLen, a + 5.0f);\n"
+"                float dk = length(p - float2(clamp(p.x, a, b), 0.0f)) - halfW;\n"
+"                dBest = min(dBest, dk);\n"
+"            }\n"
+"            d = dBest;\n"
+"        } else {\n"
+"            float clampedX = clamp(p.x, 0.0f, segLen);\n"
+"            d = length(p - float2(clampedX, 0.0f)) - halfW;\n"
+"        }\n"
 "        float aa = sdfAa(d);\n"
 "        float alpha = 1.0f - smoothstep(-aa, aa, d);\n"
-"        if (dashed > 0.5f) {\n"
-"            float phase = fmod(max(0.0f, p.x), 10.0f);\n"
-"            float dashAa = max(length(float2(dfdx(p.x), dfdy(p.x))) * 0.70710678f, 1e-4f);\n"
-"            float dashMask = 1.0f - smoothstep(5.0f - dashAa, 5.0f + dashAa, phase);\n"
-"            alpha *= dashMask;\n"
-"        }\n"
 "        float a = in.col0.a * alpha;\n"
 "        if (a <= 0.001f) discard_fragment();\n"
 "        return float4(in.col0.rgb * a, a);\n"
@@ -667,6 +676,9 @@ static NSString * const kCremaMetalShaderSource = @""
     BOOL _frameStencilClipActive;
     BOOL _frameFailed;
     BOOL _finalCommitted;
+    id<MTLTexture> _polyMaskTex;
+    NSUInteger _polyMaskW, _polyMaskH;
+    BOOL _polyMaskUsedThisFrame;
 
     // Dual-page 4K Glyph Atlas
     id<MTLTexture> _atlasPages[2];
@@ -1178,6 +1190,7 @@ static NSString * const kCremaMetalShaderSource = @""
                                         isEmoji:(BOOL)isEmoji
                                         tileOff:(double)tileOff
                                           tileW:(double)tileW
+                                     isLastTile:(BOOL)isLastTile
                                         famCode:(int32_t)famCode
                                         wtClass:(int32_t)wtClass
                                              sz:(double)sz
@@ -1188,7 +1201,7 @@ static NSString * const kCremaMetalShaderSource = @""
     else if (fabsf(dpr - _cachedDpr) > 0.01f) [self resetAllPages:dpr];
 
     NSString *styleKey = [NSString stringWithFormat:@"%d|%d|%.17g", (int)(famCode & 7), (int)(wtClass & 0xFF), sz];
-    NSString *cacheKey = [NSString stringWithFormat:@"%@\x01t:%.0f:%.0f", txt, tileOff, tileW];
+    NSString *cacheKey = [NSString stringWithFormat:@"%@\x01t:%.0f:%.0f:%d", txt, tileOff, tileW, isLastTile ? 1 : 0];
     NSMutableDictionary<NSString *, CremaGlyphEntry *> *sub = nil;
     if (!isEmoji) {
         sub = _monoCache[styleKey];
@@ -1206,11 +1219,12 @@ static NSString * const kCremaMetalShaderSource = @""
 
     double padX = fmax(2.0, ceil(sz * 0.15));
     double leftPad = (tileOff <= 0.0) ? padX : 0.0;
+    double rightPad = isLastTile ? padX : 0.0;
     double ascentPx = ceil(sz * 1.05);
     double descentPx = ceil(sz * 0.42);
-    double logicalW = tileW + leftPad + padX;
+    double logicalW = tileW + leftPad + rightPad;
     double logicalH = ascentPx + descentPx;
-    int32_t pxW = (int32_t)fmax(1.0, ceil(logicalW * (double)dpr));
+    int32_t pxW = (int32_t)fmax(1.0, llround(logicalW * (double)dpr));
     int32_t pxH = (int32_t)fmax(1.0, ceil(logicalH * (double)dpr));
     if (pxW > CREMA_ATLAS_SIZE - 4 || pxH > CREMA_ATLAS_SIZE - 4) return nil;
 
@@ -1346,13 +1360,14 @@ static NSString * const kCremaMetalShaderSource = @""
         double logicalH = ascentPx + ceil(sz * 0.42);
         if (boxVisible(baseX - padX, y - ascentPx, totalAdv + padX * 2.0, logicalH)) {
             double tileCssW = fmax(128.0, floor(((double)(CREMA_ATLAS_SIZE - 64) * (double)invDpr) * 0.5));
+            double alignedBase = axisAligned ? round(baseX * (double)fDpr) * (double)invDpr : baseX;
             for (double tileOff = 0.0; tileOff < totalAdv; tileOff += tileCssW) {
-                double tw = fmin(tileCssW, ceil(totalAdv - tileOff));
-                if (tw <= 0.0) break;
-                if (!boxVisible(baseX + tileOff - padX, y - ascentPx, tw + padX * 2.0, logicalH)) continue;
-                CremaGlyphEntry *te = [self glyphTileEntryFor:txt line:line isEmoji:isEmoji tileOff:tileOff tileW:tw
+                BOOL isLast = (tileOff + tileCssW >= totalAdv);
+                double tw = isLast ? fmax(1e-3, totalAdv - tileOff) : tileCssW;
+                if (!boxVisible(alignedBase + tileOff - (tileOff <= 0.0 ? padX : 0.0), y - ascentPx, tw + padX * 2.0, logicalH)) continue;
+                CremaGlyphEntry *te = [self glyphTileEntryFor:txt line:line isEmoji:isEmoji tileOff:tileOff tileW:tw isLastTile:isLast
                                                       famCode:famCode wtClass:wtClass sz:sz rgbaCol:col dpr:fDpr];
-                if (te) emitEntry(te, baseX + tileOff);
+                if (te) emitEntry(te, alignedBase + tileOff);
             }
         }
     }
@@ -1555,12 +1570,25 @@ static NSString * const kCremaMetalShaderSource = @""
     for (int32_t i = 0; i < n; i++) {
         int32_t i2 = (i + 1) % n;
         double ax = xs[i], ay = ys[i], bx = xs[i2], by = ys[i2];
+        double lenA = hypot(bx - ax, by - ay);
         for (int32_t j = i + 2; j < n; j++) {
             if (i == 0 && j == n - 1) continue;
             int32_t j2 = (j + 1) % n;
             double cx = xs[j], cy = ys[j], dx = xs[j2], dy = ys[j2];
             double d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
             double d2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+            if (fabs(d1) <= 1e-6 && fabs(d2) <= 1e-6) {
+                double minAx = fmin(ax, bx), maxAx = fmax(ax, bx);
+                double minAy = fmin(ay, by), maxAy = fmax(ay, by);
+                double minCx = fmin(cx, dx), maxCx = fmax(cx, dx);
+                double minCy = fmin(cy, dy), maxCy = fmax(cy, dy);
+                if (maxAx >= minCx - 1e-6 && maxCx >= minAx - 1e-6 &&
+                    maxAy >= minCy - 1e-6 && maxCy >= minAy - 1e-6 &&
+                    (lenA > 1e-6 || hypot(dx - cx, dy - cy) > 1e-6)) {
+                    return YES;
+                }
+                continue;
+            }
             if ((d1 >= -1e-7 && d2 >= -1e-7) || (d1 <= 1e-7 && d2 <= 1e-7)) continue;
             double d3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
             double d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
@@ -1571,8 +1599,85 @@ static NSString * const kCremaMetalShaderSource = @""
     return NO;
 }
 
+- (void)emitPolygonNonZeroMaskX:(const double *)xs y:(const double *)ys n:(int32_t)n col:(simd_float4)col
+                         clipX0:(float)cx0 y0:(float)cy0 x1:(float)cx1 y1:(float)cy1 {
+    double minX = xs[0], maxX = xs[0], minY = ys[0], maxY = ys[0];
+    for (int32_t i = 1; i < n; i++) {
+        if (xs[i] < minX) minX = xs[i];
+        if (xs[i] > maxX) maxX = xs[i];
+        if (ys[i] < minY) minY = ys[i];
+        if (ys[i] > maxY) maxY = ys[i];
+    }
+    double bx0 = fmax(floor(minX) - 1.0, floor((double)cx0));
+    double by0 = fmax(floor(minY) - 1.0, floor((double)cy0));
+    double bx1 = fmin(ceil(maxX) + 1.0, ceil((double)cx1));
+    double by1 = fmin(ceil(maxY) + 1.0, ceil((double)cy1));
+    double cssBw = bx1 - bx0, cssBh = by1 - by0;
+    if (cssBw <= 0.0 || cssBh <= 0.0) return;
+
+    double dpr = _curDpr > 0.0 ? _curDpr : 1.0;
+    int32_t pxW = (int32_t)fmin((double)CREMA_ATLAS_SIZE, fmax(1.0, ceil(cssBw * dpr)));
+    int32_t pxH = (int32_t)fmin((double)CREMA_ATLAS_SIZE, fmax(1.0, ceil(cssBh * dpr)));
+    double sx = (double)pxW / cssBw, sy = (double)pxH / cssBh;
+
+    if (_polyMaskUsedThisFrame && _curTargetTex && _cmdLen > 0) {
+        if (![self flushSubPassWithDrawable:nil waitUntilDone:YES isFinal:NO]) _frameFailed = YES;
+    }
+    [self drainPriorInFlightFrames];
+    [self ensureScratchW:pxW h:pxH];
+
+    CGContextSaveGState(_scratchCtx);
+    CGContextClearRect(_scratchCtx, CGRectMake(0, _scratchH - pxH, pxW, pxH));
+    CGContextClipToRect(_scratchCtx, CGRectMake(0, _scratchH - pxH, pxW, pxH));
+    // Flip Y inside CGBitmapContext so top-left of region maps to row 0 of _scratchData
+    CGContextTranslateCTM(_scratchCtx, 0.0, (CGFloat)_scratchH);
+    CGContextScaleCTM(_scratchCtx, sx, -sy);
+    CGContextTranslateCTM(_scratchCtx, -bx0, -by0);
+    CGContextBeginPath(_scratchCtx);
+    CGContextMoveToPoint(_scratchCtx, xs[0], ys[0]);
+    for (int32_t i = 1; i < n; i++) CGContextAddLineToPoint(_scratchCtx, xs[i], ys[i]);
+    CGContextClosePath(_scratchCtx);
+    CGFloat comps[4] = { col.x, col.y, col.z, col.w };
+    CGColorRef fillCg = CGColorCreate(_srgbCs, comps);
+    CGContextSetFillColorWithColor(_scratchCtx, fillCg);
+    CGContextFillPath(_scratchCtx);
+    CGColorRelease(fillCg);
+    CGContextRestoreGState(_scratchCtx);
+
+    if (!_polyMaskTex || _polyMaskW != (NSUInteger)pxW || _polyMaskH != (NSUInteger)pxH) {
+        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                                                      width:(NSUInteger)pxW height:(NSUInteger)pxH mipmapped:NO];
+        td.usage = MTLTextureUsageShaderRead;
+        _polyMaskTex = [_device newTextureWithDescriptor:td];
+        _polyMaskW = (NSUInteger)pxW;
+        _polyMaskH = (NSUInteger)pxH;
+    }
+    if (!_polyMaskTex) return;
+    [_polyMaskTex replaceRegion:MTLRegionMake2D(0, 0, (NSUInteger)pxW, (NSUInteger)pxH)
+                    mipmapLevel:0
+                      withBytes:_scratchData
+                    bytesPerRow:(NSUInteger)_scratchW * 4];
+
+    CremaUberInst ins = {
+        simd_make_float4((float)bx0, (float)by0, (float)cssBw, 0.0f),
+        simd_make_float4(0.0f, (float)cssBh, (float)cssBw, (float)cssBh),
+        simd_make_float4(0, 0, 1, 1),
+        simd_make_float4(1, 1, 1, 1),
+        simd_make_float4(0, 0, 0, 0),
+        simd_make_float4(0, 0, 0, 6.0f),
+        simd_make_float4(cx0, cy0, cx1, cy1),
+        simd_make_float4(0, 0, 0, 0),
+    };
+    [self pushUberInst:ins imgTex:_polyMaskTex];
+    _polyMaskUsedThisFrame = YES;
+}
+
 - (void)emitPolygonStencilWindingX:(const double *)xs y:(const double *)ys n:(int32_t)n col:(simd_float4)col
                             clipX0:(float)cx0 y0:(float)cy0 x1:(float)cx1 y1:(float)cy1 {
+    if (n >= 180) {
+        [self emitPolygonNonZeroMaskX:xs y:ys n:n col:col clipX0:cx0 y0:cy0 x1:cx1 y1:cy1];
+        return;
+    }
     [self syncStencilClip];
     _curUberCmdIdx = -1;
     _curPolyCmdIdx = -1;
@@ -1617,12 +1722,23 @@ static NSString * const kCremaMetalShaderSource = @""
     double sign = area2 >= 0.0 ? 1.0 : -1.0;
 
     BOOL isConvex = YES;
+    double turnSum = 0.0;
+    int32_t nonZeroEdges = 0;
     for (int32_t i = 0; i < n; i++) {
         int32_t i0 = (i + n - 1) % n, i2 = (i + 1) % n;
-        double cross = (xs[i] - xs[i0]) * (ys[i2] - ys[i]) - (ys[i] - ys[i0]) * (xs[i2] - xs[i]);
+        double e1x = xs[i] - xs[i0], e1y = ys[i] - ys[i0];
+        double e2x = xs[i2] - xs[i], e2y = ys[i2] - ys[i];
+        if (hypot(e1x, e1y) < 1e-6 || hypot(e2x, e2y) < 1e-6) { isConvex = NO; break; }
+        nonZeroEdges++;
+        double cross = e1x * e2y - e1y * e2x;
         if (cross * sign < -1e-5) { isConvex = NO; break; }
+        double dot = e1x * e2x + e1y * e2y;
+        turnSum += atan2(cross, dot);
     }
-    if (isConvex || n <= 3) {
+    if (isConvex && nonZeroEdges >= 3 && fabs(fabs(turnSum) - M_PI * 2.0) > 0.05) {
+        isConvex = NO;
+    }
+    if ((isConvex && nonZeroEdges >= 3) || n == 3) {
         int32_t batch = [self beginPolyBatchClipX0:cx0 y0:cy0 x1:cx1 y1:cy1];
         float x0 = (float)xs[0], y0 = (float)ys[0];
         for (int32_t i = 1; i < n - 1; i++) {
@@ -1633,6 +1749,8 @@ static NSString * const kCremaMetalShaderSource = @""
         return;
     }
 
+    // Sync stencil clip BEFORE snapshotting rollback cursors so rollback never deletes queued stencil commands!
+    [self syncStencilClip];
     int32_t savedPolyLen = _polyLen;
     int32_t savedCmdLen = _cmdLen;
     int32_t savedCurPolyCmdIdx = _curPolyCmdIdx;
@@ -1938,6 +2056,7 @@ static NSString * const kCremaMetalShaderSource = @""
     _curPolyCmdIdx = -1;
     _pageUsedThisFrame[0] = NO;
     _pageUsedThisFrame[1] = NO;
+    _polyMaskUsedThisFrame = NO;
 
     if (waitDone || !isFinal) {
         [cb waitUntilCompleted];
@@ -1974,6 +2093,7 @@ static NSString * const kCremaMetalShaderSource = @""
     _finalCommitted = NO;
     _pageUsedThisFrame[0] = NO;
     _pageUsedThisFrame[1] = NO;
+    _polyMaskUsedThisFrame = NO;
 
     _uberLen = 0;
     _polyLen = 0;
@@ -2180,17 +2300,8 @@ static NSString * const kCremaMetalShaderSource = @""
                             };
                             [self pushUberInst:ins imgTex:nil];
                         };
-                        if ((aux & 1) != 0 && localLen > 0.1) {
-                            if (localLen <= 40960.0) {
-                                for (double d = 0.0; d < localLen; d += 10.0) {
-                                    emitLocalSeg(d, fmin(localLen, d + 5.0), 0.0f);
-                                }
-                            } else {
-                                emitLocalSeg(0.0, localLen, 1.0f);
-                            }
-                        } else {
-                            emitLocalSeg(0.0, localLen, 0.0f);
-                        }
+                        float dashedFlag = ((aux & 1) != 0 && localLen > 0.1) ? 1.0f : 0.0f;
+                        emitLocalSeg(0.0, localLen, dashedFlag);
                     }
                 }
                 w += 7;
