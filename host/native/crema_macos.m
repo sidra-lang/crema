@@ -34,15 +34,69 @@ extern void crema_pointer_drag(double sx, double sy, double cx, double cy, doubl
 extern void crema_scroll_wheel(double x, double y, double dy, void *fv);
 extern void crema_key_down(const void *key, void *fv);
 
-// Allocate a Sidra GC String (`{ int64_t byte_len; char utf8[len + 1]; }`) from a C string.
-static const void *sdr_dup_cstr(const char *src) {
-    if (!src) src = "";
-    size_t len = strlen(src);
+// Allocate a Sidra GC String (`{ int64_t byte_len; char utf8[len + 1]; }`) from explicit byte slice (preserves embedded NUL).
+static const void *sdr_dup_bytes(const char *src, size_t len) {
+    if (!src) len = 0;
     char *dst = (char *)gc_alloc_atomic((int64_t)(8 + len + 1));
     int64_t slen = (int64_t)len;
     memcpy(dst, &slen, 8);
-    memcpy(dst + 8, src, len + 1);
+    if (len > 0) memcpy(dst + 8, src, len);
+    dst[8 + len] = '\0';
     return (const void *)dst;
+}
+
+// Lossy UTF-8 decoder replacing invalid byte sequences with U+FFFD (matching Web TextDecoder).
+static NSString *ns_from_utf8_lossy(const uint8_t *bytes, size_t len) {
+    NSMutableString *out = [[NSMutableString alloc] initWithCapacity:len];
+    CFMutableStringRef cfOut = (__bridge CFMutableStringRef)out;
+    const UniChar rep = 0xFFFD;
+    size_t i = 0;
+    while (i < len) {
+        uint8_t b0 = bytes[i];
+        if (b0 < 0x80) {
+            UniChar u = (UniChar)b0;
+            CFStringAppendCharacters(cfOut, &u, 1);
+            i += 1;
+        } else if ((b0 & 0xE0) == 0xC0 && i + 1 < len && (bytes[i + 1] & 0xC0) == 0x80) {
+            uint32_t cp = ((uint32_t)(b0 & 0x1F) << 6) | (uint32_t)(bytes[i + 1] & 0x3F);
+            if (cp >= 0x80) {
+                UniChar u = (UniChar)cp;
+                CFStringAppendCharacters(cfOut, &u, 1);
+                i += 2;
+            } else {
+                CFStringAppendCharacters(cfOut, &rep, 1);
+                i += 1;
+            }
+        } else if ((b0 & 0xF0) == 0xE0 && i + 2 < len &&
+                   (bytes[i + 1] & 0xC0) == 0x80 && (bytes[i + 2] & 0xC0) == 0x80) {
+            uint32_t cp = ((uint32_t)(b0 & 0x0F) << 12) | ((uint32_t)(bytes[i + 1] & 0x3F) << 6) | (uint32_t)(bytes[i + 2] & 0x3F);
+            if (cp >= 0x800 && !(cp >= 0xD800 && cp <= 0xDFFF)) {
+                UniChar u = (UniChar)cp;
+                CFStringAppendCharacters(cfOut, &u, 1);
+                i += 3;
+            } else {
+                CFStringAppendCharacters(cfOut, &rep, 1);
+                i += 1;
+            }
+        } else if ((b0 & 0xF8) == 0xF0 && i + 3 < len &&
+                   (bytes[i + 1] & 0xC0) == 0x80 && (bytes[i + 2] & 0xC0) == 0x80 && (bytes[i + 3] & 0xC0) == 0x80) {
+            uint32_t cp = ((uint32_t)(b0 & 0x07) << 18) | ((uint32_t)(bytes[i + 1] & 0x3F) << 12) |
+                          ((uint32_t)(bytes[i + 2] & 0x3F) << 6) | (uint32_t)(bytes[i + 3] & 0x3F);
+            if (cp >= 0x10000 && cp <= 0x10FFFF) {
+                cp -= 0x10000;
+                UniChar pair[2] = { (UniChar)(0xD800 + (cp >> 10)), (UniChar)(0xDC00 + (cp & 0x3FF)) };
+                CFStringAppendCharacters(cfOut, pair, 2);
+                i += 4;
+            } else {
+                CFStringAppendCharacters(cfOut, &rep, 1);
+                i += 1;
+            }
+        } else {
+            CFStringAppendCharacters(cfOut, &rep, 1);
+            i += 1;
+        }
+    }
+    return out;
 }
 
 // Decode a Sidra GC String (`{ int64_t byte_len; char utf8[len + 1]; }`) from a `MutArray String` slot.
@@ -51,9 +105,10 @@ static inline NSString *ns_from_sdr_str(const void *sp) {
     int64_t slen = 0;
     memcpy(&slen, sp, 8);
     if (slen <= 0) return @"";
-    return [[NSString alloc] initWithBytes:((const char *)sp + 8)
-                                    length:(NSUInteger)slen
-                                  encoding:NSUTF8StringEncoding] ?: @"";
+    const char *raw = (const char *)sp + 8;
+    NSString *s = [[NSString alloc] initWithBytes:raw length:(NSUInteger)slen encoding:NSUTF8StringEncoding];
+    if (s) return s;
+    return ns_from_utf8_lossy((const uint8_t *)raw, (size_t)slen);
 }
 
 static inline void unpack_rgba_f(uint32_t u, float *r, float *g, float *b, float *a) {
@@ -120,34 +175,58 @@ static inline NSString *crema_str_at(int32_t idx) {
 }
 
 void crema_host_present(const void *words_arr, int32_t word_count, const void *strs_arr, int32_t str_count) {
-    g_present_calls++;
-    g_last_str_count = str_count;
+    if (!words_arr || !strs_arr || word_count < 0) return;
+
+    int64_t arr_word_len = 0;
+    int64_t arr_str_len = 0;
+    memcpy(&arr_word_len, words_arr, 8);
+    memcpy(&arr_str_len, strs_arr, 8);
+    if (arr_word_len < 0 || (int64_t)word_count > arr_word_len || arr_str_len < 0) return;
+
+    // Validate string count BEFORE mutating any global snapshot state
+    BOOL is_delta = (str_count < 0);
+    BOOL delta_reset = NO;
+    uint32_t need_strs = 0;
+    if (is_delta) {
+        uint64_t code64 = (uint64_t)(-(int64_t)str_count - 1);
+        delta_reset = (code64 & 1ull) != 0ull;
+        uint64_t dc64 = code64 >> 1;
+        if (dc64 > (uint64_t)arr_str_len || dc64 > (uint64_t)INT32_MAX) return;
+        need_strs = (uint32_t)dc64;
+    } else {
+        if ((int64_t)str_count > arr_str_len) return;
+        need_strs = (uint32_t)str_count;
+    }
+
+    if (word_count > g_word_cap) {
+        int64_t next_cap64 = (int64_t)word_count * 2 + 256;
+        if (next_cap64 > (int64_t)INT32_MAX) next_cap64 = (int64_t)word_count;
+        int64_t *next_buf = (int64_t *)realloc(g_words_buf, (size_t)next_cap64 * sizeof(int64_t));
+        if (!next_buf) return;
+        g_words_buf = next_buf;
+        g_word_cap = (int32_t)next_cap64;
+    }
+
     const int64_t *src_words = (const int64_t *)((const char *)words_arr + 8);
     const void * const *src_strs = (const void * const *)((const char *)strs_arr + 8);
 
-    if (word_count > g_word_cap) {
-        g_word_cap = word_count * 2 + 256;
-        g_words_buf = (int64_t *)realloc(g_words_buf, (size_t)g_word_cap * sizeof(int64_t));
-    }
     if (word_count > 0) {
         memcpy(g_words_buf, src_words, (size_t)word_count * sizeof(int64_t));
     }
     g_word_len = word_count;
+    g_present_calls++;
+    g_last_str_count = str_count;
 
     if (!g_strs) g_strs = [NSMutableArray arrayWithCapacity:256];
-    if (str_count < 0) {
-        // Persistent delta string table protocol (matches host/web/crema.js):
-        // code = -str_count - 1; reset = (code & 1); delta_count = (code >> 1)
-        uint32_t code = (uint32_t)(-(int64_t)str_count - 1);
-        BOOL reset = (code & 1u) != 0u;
-        uint32_t delta_count = code >> 1;
-        if (reset) [g_strs removeAllObjects];
-        for (uint32_t i = 0; i < delta_count; i++) {
+    if (is_delta) {
+        if (delta_reset) [g_strs removeAllObjects];
+        for (uint32_t i = 0; i < need_strs; i++) {
             [g_strs addObject:ns_from_sdr_str(src_strs[i])];
         }
     } else {
+        // Switching to legacy full-table mode replaces the active table (matches host/web/crema.js)
         [g_strs removeAllObjects];
-        for (int32_t i = 0; i < str_count; i++) {
+        for (uint32_t i = 0; i < need_strs; i++) {
             [g_strs addObject:ns_from_sdr_str(src_strs[i])];
         }
     }
@@ -210,8 +289,10 @@ typedef struct {
 
 typedef struct {
     double x0, y0, x1, y1;
-    BOOL isCircle;
-    double cx, cy, rx, ry;
+    int32_t stencilKind; // 0 = none, 1 = transformed circle, 2 = transformed quad
+    double cx, cy, r;
+    CremaXform xf;
+    double qx0, qy0, qx1, qy1, qx2, qy2, qx3, qy3;
 } CremaClip;
 
 static NSString * const kCremaMetalShaderSource = @""
@@ -510,6 +591,22 @@ static NSString * const kCremaMetalShaderSource = @""
     double *_tmpRibLx, *_tmpRibLy, *_tmpRibRx, *_tmpRibRy;
     int32_t _tmpRibCap;
 
+    // Dynamic transform & clip stacks (never drop pushes!)
+    CremaXform *_xfStack;
+    int32_t _xfCap;
+    CremaClip *_clipStack;
+    int32_t _clipCap;
+
+    // Active frame state for safe mid-frame atlas sub-pass flushing
+    id<MTLTexture> _curTargetTex;
+    double _curCssW, _curCssH, _curDpr;
+    NSUInteger _curSlot;
+    BOOL _frameCleared;
+    BOOL _pageUsedThisFrame[2];
+    uint32_t _frameStencilDepth;
+    BOOL _frameFailed;
+    BOOL _finalCommitted;
+
     // Dual-page 4K Glyph Atlas
     id<MTLTexture> _atlasPages[2];
     int32_t _shelfX[2], _shelfY[2], _shelfH[2];
@@ -652,6 +749,10 @@ static NSString * const kCremaMetalShaderSource = @""
     _tmpRibLy = (double *)malloc((size_t)_tmpRibCap * sizeof(double));
     _tmpRibRx = (double *)malloc((size_t)_tmpRibCap * sizeof(double));
     _tmpRibRy = (double *)malloc((size_t)_tmpRibCap * sizeof(double));
+    _xfCap = 64;
+    _xfStack = (CremaXform *)malloc((size_t)_xfCap * sizeof(CremaXform));
+    _clipCap = 64;
+    _clipStack = (CremaClip *)malloc((size_t)_clipCap * sizeof(CremaClip));
 
     _srgbCs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     _monoCache = [[NSMutableDictionary alloc] initWithCapacity:64];
@@ -677,6 +778,8 @@ static NSString * const kCremaMetalShaderSource = @""
     free(_tmpRibLy);
     free(_tmpRibRx);
     free(_tmpRibRy);
+    free(_xfStack);
+    free(_clipStack);
     if (_scratchCtx) CGContextRelease(_scratchCtx);
     free(_scratchData);
     if (_srgbCs) CGColorSpaceRelease(_srgbCs);
@@ -701,7 +804,23 @@ static NSString * const kCremaMetalShaderSource = @""
     _shelfH[idx] = 0;
 }
 
+- (void)drainPriorInFlightFrames {
+    // Caller already holds 1 permit of `_inFlightSem`; acquire & release remaining permits so all prior GPU frames finish sampling shared atlas pages.
+    for (int i = 0; i < CREMA_INFLIGHT - 1; i++) {
+        dispatch_semaphore_wait(_inFlightSem, DISPATCH_TIME_FOREVER);
+    }
+    for (int i = 0; i < CREMA_INFLIGHT - 1; i++) {
+        dispatch_semaphore_signal(_inFlightSem);
+    }
+}
+
 - (void)resetAllPages:(float)dpr {
+    if (_curTargetTex && _cmdLen > 0) {
+        if (![self flushSubPassWithDrawable:nil waitUntilDone:YES isFinal:NO]) {
+            _frameFailed = YES;
+        }
+    }
+    [self drainPriorInFlightFrames];
     if (_atlasPages[0]) [self clearAtlasPage:0];
     if (_atlasPages[1]) [self clearAtlasPage:1];
     _activePage = 0;
@@ -712,6 +831,13 @@ static NSString * const kCremaMetalShaderSource = @""
 
 - (void)rotateAtlasPage {
     int32_t nextIdx = (_activePage + 1) & 1;
+    if (_pageUsedThisFrame[nextIdx] && _curTargetTex && _cmdLen > 0) {
+        // Flush already-queued draws referencing `nextIdx` before wiping & reusing it
+        if (![self flushSubPassWithDrawable:nil waitUntilDone:YES isFinal:NO]) {
+            _frameFailed = YES;
+        }
+    }
+    [self drainPriorInFlightFrames];
     if (!_atlasPages[nextIdx]) {
         _atlasPages[nextIdx] = [self makeAtlasPage:nextIdx];
     } else {
@@ -797,7 +923,10 @@ static NSString * const kCremaMetalShaderSource = @""
         }
     }
     CremaGlyphEntry *hit = sub[txt];
-    if (hit) return hit;
+    if (hit) {
+        _pageUsedThisFrame[hit->page] = YES;
+        return hit;
+    }
 
     CTFontRef font = crema_ctfont(famCode, sz, wtClass);
     CGColorRef fgCol = NULL;
@@ -885,7 +1014,83 @@ static NSString * const kCremaMetalShaderSource = @""
     _shelfX[pi] += pxW + 2;
     if (pxH > _shelfH[pi]) _shelfH[pi] = pxH;
     sub[txt] = e;
+    _pageUsedThisFrame[pi] = YES;
     return e;
+}
+
+- (void)emitTextRun:(NSString *)txt
+                  x:(double)x y:(double)y
+            famCode:(int32_t)famCode wtClass:(int32_t)wtClass sz:(double)sz
+          alignCode:(int32_t)alignCode rgbaCol:(uint32_t)col dpr:(float)fDpr
+                 xf:(CremaXform)xf clipV:(simd_float4)clipV {
+    if (txt.length == 0 || col == 0) return;
+    BOOL axisAligned = (xf.b == 0.0 && xf.c == 0.0 && xf.a == 1.0 && xf.d == 1.0);
+    float invDpr = fDpr > 0.0f ? (1.0f / fDpr) : 1.0f;
+    float cr, cg, cb, ca;
+    unpack_rgba_f(col, &cr, &cg, &cb, &ca);
+
+    void (^emitEntry)(CremaGlyphEntry *, double) = ^(CremaGlyphEntry *e, double baseX) {
+        double gx = baseX - e->padX;
+        double gy = y - e->ascent;
+        double ox = xf.a * gx + xf.c * gy + xf.tx;
+        double oy = xf.b * gx + xf.d * gy + xf.ty;
+        double ux = xf.a * e->logicalW, uy = xf.b * e->logicalW;
+        double vx = xf.c * e->logicalH, vy = xf.d * e->logicalH;
+        float sx = axisAligned ? roundf((float)ox * fDpr) * invDpr : (float)ox;
+        float sy = axisAligned ? roundf((float)oy * fDpr) * invDpr : (float)oy;
+        CremaUberInst ins = {
+            simd_make_float4(sx, sy, (float)ux, (float)uy),
+            simd_make_float4((float)vx, (float)vy, (float)hypot(ux, uy), (float)hypot(vx, vy)),
+            simd_make_float4(e->u0, e->v0, e->u1, e->v1),
+            simd_make_float4(e->tinted ? cr : 1.0f, e->tinted ? cg : 1.0f, e->tinted ? cb : 1.0f, ca),
+            simd_make_float4(0, 0, 0, 0),
+            simd_make_float4(0, 0, e->tinted ? 1.0f : 0.0f, e->page == 0 ? 4.0f : 5.0f),
+            clipV,
+            simd_make_float4(0, 0, 0, 0),
+        };
+        [self pushUberInst:ins imgTex:nil];
+    };
+
+    CremaGlyphEntry *direct = [self glyphEntryFor:txt famCode:famCode wtClass:wtClass sz:sz rgbaCol:col dpr:fDpr];
+    if (direct) {
+        double drawX = alignCode == 1 ? (x - direct->adv * 0.5) : (alignCode == 2 ? (x - direct->adv) : x);
+        emitEntry(direct, drawX);
+        return;
+    }
+
+    // Oversized text (> single atlas page width): split into UTF-16 surrogate-safe chunks
+    double totalAdv = alignCode != 0 ? [self measureTextWidth:txt famCode:famCode sz:sz wtClass:wtClass] : 0.0;
+    double curX = alignCode == 1 ? (x - totalAdv * 0.5) : (alignCode == 2 ? (x - totalAdv) : x);
+    NSUInteger maxChunkChars = (NSUInteger)fmax(8.0, floor((double)(CREMA_ATLAS_SIZE - 64) / fmax(1.0, sz * (double)fDpr * 1.3)));
+    NSUInteger pos = 0, len = txt.length;
+    while (pos < len) {
+        NSUInteger end = pos + maxChunkChars;
+        if (end > len) end = len;
+        if (end < len) {
+            unichar c = [txt characterAtIndex:end - 1];
+            if (c >= 0xD800 && c <= 0xDBFF) end++;
+        }
+        NSString *chunk = [txt substringWithRange:NSMakeRange(pos, end - pos)];
+        CremaGlyphEntry *ce = [self glyphEntryFor:chunk famCode:famCode wtClass:wtClass sz:sz rgbaCol:col dpr:fDpr];
+        while (!ce && (end - pos) > 2) {
+            end = pos + (end - pos) / 2;
+            if (end < len) {
+                unichar c = [txt characterAtIndex:end - 1];
+                if (c >= 0xD800 && c <= 0xDBFF) end++;
+            }
+            chunk = [txt substringWithRange:NSMakeRange(pos, end - pos)];
+            ce = [self glyphEntryFor:chunk famCode:famCode wtClass:wtClass sz:sz rgbaCol:col dpr:fDpr];
+        }
+        if (ce) {
+            if (!axisAligned || (curX + ce->adv >= (double)clipV.x - 32.0 && curX <= (double)clipV.z + 32.0)) {
+                emitEntry(ce, curX);
+            }
+            curX += ce->adv;
+        } else {
+            curX += [self measureTextWidth:chunk famCode:famCode sz:sz wtClass:wtClass];
+        }
+        pos = end;
+    }
 }
 
 - (nullable id<MTLTexture>)imageTextureForKey:(NSString *)key {
@@ -975,30 +1180,60 @@ static NSString * const kCremaMetalShaderSource = @""
     _cmds[cmdIdx].count += 3;
 }
 
-- (void)emitCircleStencilPush:(BOOL)isPush cx:(double)cx cy:(double)cy rx:(double)rx ry:(double)ry
+- (void)emitCircleStencilPush:(BOOL)isPush cx:(double)cx cy:(double)cy r:(double)r xf:(CremaXform)xf
                        clipX0:(float)cx0 y0:(float)cy0 x1:(float)cx1 y1:(float)cy1 {
     _curUberCmdIdx = -1;
     _curPolyCmdIdx = -1;
-    int32_t segs = (int32_t)fmax(16.0, fmin(48.0, ceil(fmax(rx, ry) * 0.5) * 2.0));
+    double rxEst = hypot(xf.a, xf.b) * r;
+    double ryEst = hypot(xf.c, xf.d) * r;
+    int32_t segs = (int32_t)fmax(16.0, fmin(48.0, ceil(fmax(rxEst, ryEst) * 0.5) * 2.0));
     int32_t startVert = _polyLen;
     if (_polyLen + segs * 3 > _polyCap) {
         while (_polyCap < _polyLen + segs * 3) _polyCap *= 2;
         _polyCpu = (CremaPolyVert *)realloc(_polyCpu, (size_t)_polyCap * sizeof(CremaPolyVert));
     }
     simd_float4 zc = simd_make_float4(0, 0, 0, 0);
+    double scx = xf.a * cx + xf.c * cy + xf.tx;
+    double scy = xf.b * cx + xf.d * cy + xf.ty;
     double step = (M_PI * 2.0) / (double)segs;
-    double px = cx + rx, py = cy;
+    double lx = cx + r, ly = cy;
+    double px = xf.a * lx + xf.c * ly + xf.tx;
+    double py = xf.b * lx + xf.d * ly + xf.ty;
     for (int32_t i = 1; i <= segs; i++) {
         double ang = (double)i * step;
-        double nx = cx + cos(ang) * rx;
-        double ny = cy + sin(ang) * ry;
-        _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)cx, (float)cy}, zc };
+        lx = cx + cos(ang) * r;
+        ly = cy + sin(ang) * r;
+        double nx = xf.a * lx + xf.c * ly + xf.tx;
+        double ny = xf.b * lx + xf.d * ly + xf.ty;
+        _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)scx, (float)scy}, zc };
         _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)px, (float)py}, zc };
         _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)nx, (float)ny}, zc };
         px = nx; py = ny;
     }
     [self ensureCmdCap:_cmdLen + 1];
     _cmds[_cmdLen++] = (CremaDrawCmd){ isPush ? 2 : 3, startVert, segs * 3, cx0, cy0, cx1, cy1, nil };
+}
+
+- (void)emitQuadStencilPush:(BOOL)isPush
+                         x0:(double)x0 y0:(double)y0 x1:(double)x1 y1:(double)y1
+                         x2:(double)x2 y2:(double)y2 x3:(double)x3 y3:(double)y3
+                     clipX0:(float)cx0 y0:(float)cy0 x1:(float)cx1 y1:(float)cy1 {
+    _curUberCmdIdx = -1;
+    _curPolyCmdIdx = -1;
+    int32_t startVert = _polyLen;
+    if (_polyLen + 6 > _polyCap) {
+        while (_polyCap < _polyLen + 6) _polyCap *= 2;
+        _polyCpu = (CremaPolyVert *)realloc(_polyCpu, (size_t)_polyCap * sizeof(CremaPolyVert));
+    }
+    simd_float4 zc = simd_make_float4(0, 0, 0, 0);
+    _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)x0, (float)y0}, zc };
+    _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)x1, (float)y1}, zc };
+    _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)x3, (float)y3}, zc };
+    _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)x0, (float)y0}, zc };
+    _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)x3, (float)y3}, zc };
+    _polyCpu[_polyLen++] = (CremaPolyVert){ {(float)x2, (float)y2}, zc };
+    [self ensureCmdCap:_cmdLen + 1];
+    _cmds[_cmdLen++] = (CremaDrawCmd){ isPush ? 2 : 3, startVert, 6, cx0, cy0, cx1, cy1, nil };
 }
 
 - (void)emitPolygonFillX:(const double *)xs y:(const double *)ys n:(int32_t)n col:(simd_float4)col
@@ -1008,8 +1243,8 @@ static NSString * const kCremaMetalShaderSource = @""
     for (int32_t i = 0, j = n - 1; i < n; j = i++) {
         area2 += xs[j] * ys[i] - xs[i] * ys[j];
     }
-    if (fabs(area2) < 1e-6) return;
-    double sign = area2 > 0.0 ? 1.0 : -1.0;
+    if (n == 3 && fabs(area2) < 1e-6) return;
+    double sign = area2 >= 0.0 ? 1.0 : -1.0;
     int32_t batch = [self beginPolyBatchClipX0:cx0 y0:cy0 x1:cx1 y1:cy1];
 
     BOOL isConvex = YES;
@@ -1030,7 +1265,8 @@ static NSString * const kCremaMetalShaderSource = @""
 
     int32_t *idx = _tmpIdx;
     for (int32_t i = 0; i < n; i++) idx[i] = i;
-    int32_t rem = n, guard = rem * rem + 16, cursor = 0;
+    int32_t rem = n, cursor = 0;
+    int64_t guard = (int64_t)rem * (int64_t)rem + 16;
     while (rem > 3 && guard-- > 0) {
         BOOL clipped = NO;
         for (int32_t k = 0; k < rem; k++) {
@@ -1115,6 +1351,184 @@ static NSString * const kCremaMetalShaderSource = @""
     }
 }
 
+- (BOOL)flushSubPassWithDrawable:(nullable id<CAMetalDrawable>)drawable
+                   waitUntilDone:(BOOL)waitDone
+                         isFinal:(BOOL)isFinal {
+    id<MTLTexture> targetTex = _curTargetTex;
+    if (!targetTex) return NO;
+    NSUInteger pxW = targetTex.width, pxH = targetTex.height;
+    NSUInteger slot = _curSlot;
+    double dpr = _curDpr;
+    float fDpr = (float)(dpr > 0.0 ? dpr : 1.0);
+
+    if (!_stencilTex || _stencilW != pxW || _stencilH != pxH) {
+        MTLTextureDescriptor *std = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatStencil8
+                                                                                       width:pxW height:pxH mipmapped:NO];
+        std.storageMode = MTLStorageModePrivate;
+        std.usage = MTLTextureUsageRenderTarget;
+        _stencilTex = [_device newTextureWithDescriptor:std];
+        if (!_stencilTex) return NO;
+        _stencilW = pxW;
+        _stencilH = pxH;
+    }
+
+    NSUInteger uberBytes = (NSUInteger)_uberLen * sizeof(CremaUberInst);
+    if (uberBytes > 0) {
+        if (uberBytes > _uberMetalCaps[slot] || !_uberMetalBufs[slot]) {
+            NSUInteger nc = _uberMetalCaps[slot] > 0 ? _uberMetalCaps[slot] : (2048 * sizeof(CremaUberInst));
+            while (nc < uberBytes) nc *= 2;
+            id<MTLBuffer> buf = [_device newBufferWithLength:nc options:MTLResourceStorageModeShared];
+            if (!buf) return NO;
+            _uberMetalBufs[slot] = buf;
+            _uberMetalCaps[slot] = nc;
+        }
+        memcpy(_uberMetalBufs[slot].contents, _uberCpu, uberBytes);
+    }
+    NSUInteger polyBytes = (NSUInteger)_polyLen * sizeof(CremaPolyVert);
+    if (polyBytes > 0) {
+        if (polyBytes > _polyMetalCaps[slot] || !_polyMetalBufs[slot]) {
+            NSUInteger nc = _polyMetalCaps[slot] > 0 ? _polyMetalCaps[slot] : (16384 * sizeof(CremaPolyVert));
+            while (nc < polyBytes) nc *= 2;
+            id<MTLBuffer> buf = [_device newBufferWithLength:nc options:MTLResourceStorageModeShared];
+            if (!buf) return NO;
+            _polyMetalBufs[slot] = buf;
+            _polyMetalCaps[slot] = nc;
+        }
+        memcpy(_polyMetalBufs[slot].contents, _polyCpu, polyBytes);
+    }
+
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = targetTex;
+    pass.colorAttachments[0].loadAction = _frameCleared ? MTLLoadActionLoad : MTLLoadActionClear;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
+    pass.stencilAttachment.texture = _stencilTex;
+    pass.stencilAttachment.loadAction = _frameCleared ? MTLLoadActionLoad : MTLLoadActionClear;
+    pass.stencilAttachment.storeAction = isFinal ? MTLStoreActionDontCare : MTLStoreActionStore;
+    pass.stencilAttachment.clearStencil = 0;
+
+    id<MTLCommandBuffer> cb = [_queue commandBuffer];
+    if (!cb) return NO;
+    if (isFinal) {
+        dispatch_semaphore_t sem = _inFlightSem;
+        [cb addCompletedHandler:^(id<MTLCommandBuffer> _Nonnull buf) {
+            (void)buf;
+            dispatch_semaphore_signal(sem);
+        }];
+    }
+
+    id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:pass];
+    if (!enc) return NO;
+    [enc setViewport:(MTLViewport){0.0, 0.0, (double)pxW, (double)pxH, 0.0, 1.0}];
+    CremaUniforms u = { simd_make_float2((float)((double)pxW / dpr), (float)((double)pxH / dpr)), fDpr, 0.0f };
+    [enc setVertexBytes:&u length:sizeof(u) atIndex:1];
+    [enc setFragmentBytes:&u length:sizeof(u) atIndex:1];
+    [enc setFragmentTexture:(_atlasPages[0] ?: _dummyTex) atIndex:0];
+    [enc setFragmentTexture:(_atlasPages[1] ?: _dummyTex) atIndex:1];
+    [enc setFragmentTexture:_dummyTex atIndex:2];
+    [enc setFragmentSamplerState:_sampler atIndex:0];
+
+    uint32_t stencilDepth = _frameStencilDepth;
+    if (stencilDepth > 0) {
+        [enc setStencilReferenceValue:stencilDepth];
+        [enc setDepthStencilState:_dsTest];
+    } else {
+        [enc setDepthStencilState:_dsNone];
+    }
+
+    int32_t activePso = -1;
+    id<MTLTexture> boundImg = _dummyTex;
+    BOOL scissorFull = YES;
+    MTLScissorRect fullScissor = {0, 0, pxW, pxH};
+
+    for (int32_t ci = 0; ci < _cmdLen; ci++) {
+        CremaDrawCmd *cmd = &_cmds[ci];
+        if (cmd->kind == 0) {
+            if (!scissorFull) { [enc setScissorRect:fullScissor]; scissorFull = YES; }
+            if (activePso != 0) {
+                [enc setRenderPipelineState:_uberPso];
+                [enc setVertexBuffer:_uberMetalBufs[slot] offset:0 atIndex:0];
+                activePso = 0;
+            }
+            id<MTLTexture> wantImg = cmd->imgTex ?: _dummyTex;
+            if (wantImg != boundImg) {
+                [enc setFragmentTexture:wantImg atIndex:2];
+                boundImg = wantImg;
+            }
+            uint32_t baseInst = (uint32_t)cmd->start;
+            [enc setVertexBytes:&baseInst length:sizeof(baseInst) atIndex:2];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:(NSUInteger)cmd->count];
+        } else if (cmd->kind == 1) {
+            if (cmd->count <= 0) continue;
+            NSInteger sx = (NSInteger)fmax(0.0, floor((double)cmd->cx0 * dpr));
+            NSInteger sy = (NSInteger)fmax(0.0, floor((double)cmd->cy0 * dpr));
+            NSInteger ex = (NSInteger)fmin((double)pxW, ceil((double)cmd->cx1 * dpr));
+            NSInteger ey = (NSInteger)fmin((double)pxH, ceil((double)cmd->cy1 * dpr));
+            if (ex <= sx || ey <= sy) continue;
+            [enc setScissorRect:(MTLScissorRect){(NSUInteger)sx, (NSUInteger)sy, (NSUInteger)(ex - sx), (NSUInteger)(ey - sy)}];
+            scissorFull = NO;
+            if (activePso != 1) {
+                [enc setRenderPipelineState:_polyPso];
+                [enc setVertexBuffer:_polyMetalBufs[slot] offset:0 atIndex:0];
+                activePso = 1;
+            }
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:(NSUInteger)cmd->start vertexCount:(NSUInteger)cmd->count];
+        } else if (cmd->kind == 2 || cmd->kind == 3) {
+            NSInteger sx = (NSInteger)fmax(0.0, floor((double)cmd->cx0 * dpr));
+            NSInteger sy = (NSInteger)fmax(0.0, floor((double)cmd->cy0 * dpr));
+            NSInteger ex = (NSInteger)fmin((double)pxW, ceil((double)cmd->cx1 * dpr));
+            NSInteger ey = (NSInteger)fmin((double)pxH, ceil((double)cmd->cy1 * dpr));
+            if (ex > sx && ey > sy) {
+                [enc setScissorRect:(MTLScissorRect){(NSUInteger)sx, (NSUInteger)sy, (NSUInteger)(ex - sx), (NSUInteger)(ey - sy)}];
+                scissorFull = NO;
+            }
+            [enc setRenderPipelineState:_stencilOnlyPso];
+            [enc setVertexBuffer:_polyMetalBufs[slot] offset:0 atIndex:0];
+            activePso = 2;
+            [enc setStencilReferenceValue:stencilDepth];
+            if (cmd->kind == 2) {
+                [enc setDepthStencilState:_dsPush];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:(NSUInteger)cmd->start vertexCount:(NSUInteger)cmd->count];
+                if (stencilDepth < 255) stencilDepth++;
+            } else {
+                [enc setDepthStencilState:_dsPop];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:(NSUInteger)cmd->start vertexCount:(NSUInteger)cmd->count];
+                if (stencilDepth > 0) stencilDepth--;
+            }
+            if (stencilDepth > 0) {
+                [enc setStencilReferenceValue:stencilDepth];
+                [enc setDepthStencilState:_dsTest];
+            } else {
+                [enc setDepthStencilState:_dsNone];
+            }
+        }
+    }
+
+    [enc endEncoding];
+    if (isFinal && drawable) [cb presentDrawable:drawable];
+    if (isFinal) _finalCommitted = YES;
+    [cb commit];
+    _frameCleared = YES;
+    _frameStencilDepth = stencilDepth;
+    _uberLen = 0;
+    _polyLen = 0;
+    _cmdLen = 0;
+    _curUberCmdIdx = -1;
+    _curPolyCmdIdx = -1;
+    _pageUsedThisFrame[0] = NO;
+    _pageUsedThisFrame[1] = NO;
+
+    if (waitDone || !isFinal) {
+        [cb waitUntilCompleted];
+        if (cb.status != MTLCommandBufferStatusCompleted) {
+            fprintf(stderr, "Crema Metal command buffer failed: status=%ld err=%s\n",
+                    (long)cb.status, cb.error ? cb.error.localizedDescription.UTF8String : "unknown");
+            return NO;
+        }
+    }
+    return YES;
+}
+
 - (BOOL)renderToTexture:(id<MTLTexture>)targetTex
            logicalWidth:(double)cssW
           logicalHeight:(double)cssH
@@ -1127,36 +1541,45 @@ static NSString * const kCremaMetalShaderSource = @""
     NSUInteger slot = _frameSlot;
     _frameSlot = (_frameSlot + 1) % CREMA_INFLIGHT;
 
+    _curTargetTex = targetTex;
+    _curCssW = cssW;
+    _curCssH = cssH;
+    _curDpr = dpr > 0.0 ? dpr : 1.0;
+    _curSlot = slot;
+    _frameCleared = NO;
+    _frameStencilDepth = 0;
+    _frameFailed = NO;
+    _finalCommitted = NO;
+    _pageUsedThisFrame[0] = NO;
+    _pageUsedThisFrame[1] = NO;
+
     _uberLen = 0;
     _polyLen = 0;
     _cmdLen = 0;
     _curUberCmdIdx = -1;
     _curPolyCmdIdx = -1;
 
-    CremaXform xfStack[64];
     int32_t xfTop = 0;
-    xfStack[0] = (CremaXform){1.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+    _xfStack[0] = (CremaXform){1.0, 0.0, 0.0, 1.0, 0.0, 0.0};
 
-    CremaClip clipStack[64];
     int32_t clipTop = 0;
-    clipStack[0] = (CremaClip){0.0, 0.0, cssW, cssH, NO, 0, 0, 0, 0};
-    BOOL hasStencilClips = NO;
+    _clipStack[0] = (CremaClip){0.0, 0.0, cssW, cssH, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0, 0, 0, 0};
 
     const int32_t *i32 = (const int32_t *)g_words_buf;
     const double  *f64 = (const double  *)g_words_buf;
-    float fDpr = (float)(dpr > 0.0 ? dpr : 1.0);
-    float invDpr = 1.0f / fDpr;
+    float fDpr = (float)_curDpr;
 
     int32_t w = 0;
     while (w < g_word_len) {
         int32_t op = i32[w * 2];
         int32_t aux = i32[w * 2 + 1];
-        CremaXform xf = xfStack[xfTop];
-        CremaClip clip = clipStack[clipTop];
+        CremaXform xf = _xfStack[xfTop];
+        CremaClip clip = _clipStack[clipTop];
         simd_float4 clipV = simd_make_float4((float)clip.x0, (float)clip.y0, (float)clip.x1, (float)clip.y1);
 
         switch (op) {
             case 1: { // OP_CLEAR_BG (3 words)
+                if (w + 3 > g_word_len) { w = g_word_len; break; }
                 uint32_t topU = (uint32_t)i32[(w + 1) * 2]; if (topU == 0) topU = 0xF8FAFCFFu;
                 uint32_t midU = (uint32_t)i32[(w + 1) * 2 + 1]; if (midU == 0) midU = topU;
                 uint32_t botU = (uint32_t)i32[(w + 2) * 2]; if (botU == 0) botU = midU;
@@ -1179,6 +1602,7 @@ static NSString * const kCremaMetalShaderSource = @""
                 break;
             }
             case 2: { // OP_RECT (11 words)
+                if (w + 11 > g_word_len) { w = g_word_len; break; }
                 double x = f64[w + 1], y = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4], rad = f64[w + 5];
                 uint32_t fillTop = (uint32_t)i32[(w + 6) * 2];
                 uint32_t fillBot = (uint32_t)i32[(w + 6) * 2 + 1];
@@ -1235,6 +1659,7 @@ static NSString * const kCremaMetalShaderSource = @""
                 break;
             }
             case 3: { // OP_PROGRESS_BAR (10 words)
+                if (w + 10 > g_word_len) { w = g_word_len; break; }
                 double x = f64[w + 1], y = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4], rad = f64[w + 5];
                 double ratio = f64[w + 6], trail = f64[w + 7];
                 uint32_t cStart = (uint32_t)i32[(w + 8) * 2];
@@ -1242,6 +1667,7 @@ static NSString * const kCremaMetalShaderSource = @""
                 uint32_t cTrail = (uint32_t)i32[(w + 9) * 2];
                 uint32_t cTrack = (uint32_t)i32[(w + 9) * 2 + 1];
                 if (rw > 0.0 && rh > 0.0) {
+                    float sRad = (float)(rad * hypot(xf.a, xf.b));
                     void (^emitBar)(double, uint32_t, uint32_t) = ^(double bw, uint32_t col0, uint32_t col1) {
                         double ox = xf.a * x + xf.c * y + xf.tx;
                         double oy = xf.b * x + xf.d * y + xf.ty;
@@ -1256,7 +1682,7 @@ static NSString * const kCremaMetalShaderSource = @""
                             simd_make_float4(r0, g0, b0, a0),
                             simd_make_float4(r1, g1, b1, a1),
                             simd_make_float4(0, 0, 0, 0),
-                            simd_make_float4((float)rad, 0, 0, 0.0f),
+                            simd_make_float4(sRad, 0, 0, 0.0f),
                             clipV,
                             simd_make_float4(1.0f, 0, 0, 0),
                         };
@@ -1270,6 +1696,7 @@ static NSString * const kCremaMetalShaderSource = @""
                 break;
             }
             case 4: { // OP_ELLIPSE (7 words)
+                if (w + 7 > g_word_len) { w = g_word_len; break; }
                 double cx = f64[w + 1], cy = f64[w + 2], rx = f64[w + 3], ry = f64[w + 4];
                 uint32_t fillCol = (uint32_t)i32[(w + 5) * 2];
                 uint32_t strkCol = (uint32_t)i32[(w + 5) * 2 + 1];
@@ -1299,6 +1726,7 @@ static NSString * const kCremaMetalShaderSource = @""
                 break;
             }
             case 5: { // OP_LINE (7 words)
+                if (w + 7 > g_word_len) { w = g_word_len; break; }
                 double x1 = f64[w + 1], y1 = f64[w + 2], x2 = f64[w + 3], y2 = f64[w + 4], lw = f64[w + 5];
                 uint32_t col = (uint32_t)i32[(w + 6) * 2];
                 if (col != 0 && lw > 0.0) {
@@ -1306,35 +1734,50 @@ static NSString * const kCremaMetalShaderSource = @""
                     double sy1 = xf.b * x1 + xf.d * y1 + xf.ty;
                     double sx2 = xf.a * x2 + xf.c * y2 + xf.tx;
                     double sy2 = xf.b * x2 + xf.d * y2 + xf.ty;
-                    double slw = lw * hypot(xf.a, xf.b);
+                    double scaleEst = hypot(xf.a, xf.b);
+                    double slw = lw * scaleEst;
                     double hw = slw * 0.5;
                     double dx = sx2 - sx1, dy = sy2 - sy1;
                     double segLen = hypot(dx, dy);
                     double dirX = segLen > 1e-5 ? dx / segLen : 1.0;
                     double dirY = segLen > 1e-5 ? dy / segLen : 0.0;
                     double normX = -dirY, normY = dirX;
-                    double totalLen = segLen + slw;
-                    double ox = sx1 - dirX * hw - normX * hw;
-                    double oy = sy1 - dirY * hw - normY * hw;
                     float cr, cg, cb, ca;
                     unpack_rgba_f(col, &cr, &cg, &cb, &ca);
-                    CremaUberInst ins = {
-                        simd_make_float4((float)ox, (float)oy, (float)(dirX * totalLen), (float)(dirY * totalLen)),
-                        simd_make_float4((float)(normX * slw), (float)(normY * slw), (float)totalLen, (float)slw),
-                        simd_make_float4(cr, cg, cb, ca),
-                        simd_make_float4(0, 0, 0, 0),
-                        simd_make_float4(0, 0, 0, 0),
-                        simd_make_float4((float)segLen, (float)slw, (aux & 1) ? 1.0f : 0.0f, 3.0f),
-                        clipV,
-                        simd_make_float4(0, 0, 0, 0),
+                    void (^emitSeg)(double, double) = ^(double d0, double d1) {
+                        double sLen = fmax(0.0, d1 - d0);
+                        double ax = sx1 + dirX * d0, ay = sy1 + dirY * d0;
+                        double totalLen = sLen + slw;
+                        double ox = ax - dirX * hw - normX * hw;
+                        double oy = ay - dirY * hw - normY * hw;
+                        CremaUberInst ins = {
+                            simd_make_float4((float)ox, (float)oy, (float)(dirX * totalLen), (float)(dirY * totalLen)),
+                            simd_make_float4((float)(normX * slw), (float)(normY * slw), (float)totalLen, (float)slw),
+                            simd_make_float4(cr, cg, cb, ca),
+                            simd_make_float4(0, 0, 0, 0),
+                            simd_make_float4(0, 0, 0, 0),
+                            simd_make_float4((float)sLen, (float)slw, 0.0f, 3.0f),
+                            clipV,
+                            simd_make_float4(0, 0, 0, 0),
+                        };
+                        [self pushUberInst:ins imgTex:nil];
                     };
-                    [self pushUberInst:ins imgTex:nil];
+                    if ((aux & 1) != 0 && segLen > 0.1) {
+                        double dashStep = 10.0 * scaleEst;
+                        double dashOn = 5.0 * scaleEst;
+                        for (double d = 0.0; d < segLen; d += dashStep) {
+                            emitSeg(d, fmin(segLen, d + dashOn));
+                        }
+                    } else {
+                        emitSeg(0.0, segLen);
+                    }
                 }
                 w += 7;
                 break;
             }
             case 6: { // OP_POLYGON (3 + 2*N words)
                 int32_t nPts = aux;
+                if (nPts < 0 || w + 3 > g_word_len || (int64_t)nPts * 2 > (int64_t)(g_word_len - w - 3)) { w = g_word_len; break; }
                 uint32_t fillCol = (uint32_t)i32[(w + 1) * 2];
                 uint32_t strkCol = (uint32_t)i32[(w + 1) * 2 + 1];
                 double lw = f64[w + 2];
@@ -1369,6 +1812,7 @@ static NSString * const kCremaMetalShaderSource = @""
             }
             case 7: { // OP_RIBBON (3 + 3*N words)
                 int32_t nPts = aux;
+                if (nPts < 0 || w + 3 > g_word_len || (int64_t)nPts * 3 > (int64_t)(g_word_len - w - 3)) { w = g_word_len; break; }
                 uint32_t rawCol = (uint32_t)i32[(w + 1) * 2];
                 double baseAl = f64[w + 2];
                 if (nPts >= 2 && rawCol != 0 && baseAl > 0.001) {
@@ -1421,6 +1865,7 @@ static NSString * const kCremaMetalShaderSource = @""
                 break;
             }
             case 8: { // OP_TEXT (5 words)
+                if (w + 5 > g_word_len) { w = g_word_len; break; }
                 NSString *txt = crema_str_at(aux);
                 double x = f64[w + 1], y = f64[w + 2], sz = f64[w + 3];
                 int32_t styleBits = i32[(w + 4) * 2];
@@ -1429,37 +1874,14 @@ static NSString * const kCremaMetalShaderSource = @""
                     int32_t famCode = (styleBits >> 16) & 0xFF;
                     int32_t alignCode = (styleBits >> 8) & 0xFF;
                     int32_t wtClass = styleBits & 0xFF;
-                    CremaGlyphEntry *e = [self glyphEntryFor:txt famCode:famCode wtClass:wtClass sz:sz rgbaCol:col dpr:fDpr];
-                    if (e) {
-                        double drawX = alignCode == 1 ? (x - e->adv * 0.5) : (alignCode == 2 ? (x - e->adv) : x);
-                        double gx = drawX - e->padX;
-                        double gy = y - e->ascent;
-                        double ox = xf.a * gx + xf.c * gy + xf.tx;
-                        double oy = xf.b * gx + xf.d * gy + xf.ty;
-                        double ux = xf.a * e->logicalW, uy = xf.b * e->logicalW;
-                        double vx = xf.c * e->logicalH, vy = xf.d * e->logicalH;
-                        BOOL axisAligned = (xf.b == 0.0 && xf.c == 0.0 && xf.a == 1.0 && xf.d == 1.0);
-                        float sx = axisAligned ? roundf((float)ox * fDpr) * invDpr : (float)ox;
-                        float sy = axisAligned ? roundf((float)oy * fDpr) * invDpr : (float)oy;
-                        float cr, cg, cb, ca;
-                        unpack_rgba_f(col, &cr, &cg, &cb, &ca);
-                        CremaUberInst ins = {
-                            simd_make_float4(sx, sy, (float)ux, (float)uy),
-                            simd_make_float4((float)vx, (float)vy, (float)hypot(ux, uy), (float)hypot(vx, vy)),
-                            simd_make_float4(e->u0, e->v0, e->u1, e->v1),
-                            simd_make_float4(e->tinted ? cr : 1.0f, e->tinted ? cg : 1.0f, e->tinted ? cb : 1.0f, ca),
-                            simd_make_float4(0, 0, 0, 0),
-                            simd_make_float4(0, 0, e->tinted ? 1.0f : 0.0f, e->page == 0 ? 4.0f : 5.0f),
-                            clipV,
-                            simd_make_float4(0, 0, 0, 0),
-                        };
-                        [self pushUberInst:ins imgTex:nil];
-                    }
+                    [self emitTextRun:txt x:x y:y famCode:famCode wtClass:wtClass sz:sz
+                            alignCode:alignCode rgbaCol:col dpr:fDpr xf:xf clipV:clipV];
                 }
                 w += 5;
                 break;
             }
             case 9: { // OP_IMAGE (7 words)
+                if (w + 7 > g_word_len) { w = g_word_len; break; }
                 NSString *key = crema_str_at(aux);
                 double x = f64[w + 1], y = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4], rad = f64[w + 5], al = f64[w + 6];
                 if (rw > 0.0 && rh > 0.0 && al > 0.001) {
@@ -1468,6 +1890,7 @@ static NSString * const kCremaMetalShaderSource = @""
                     double ux = xf.a * rw, uy = xf.b * rw;
                     double vx = xf.c * rh, vy = xf.d * rh;
                     float lW = (float)hypot(ux, uy), lH = (float)hypot(vx, vy);
+                    float sRad = (float)(rad * hypot(xf.a, xf.b));
                     id<MTLTexture> tex = [self imageTextureForKey:key];
                     if (tex) {
                         CremaUberInst ins = {
@@ -1476,7 +1899,7 @@ static NSString * const kCremaMetalShaderSource = @""
                             simd_make_float4(0, 0, 1, 1),
                             simd_make_float4(1, 1, 1, (float)al),
                             simd_make_float4(0, 0, 0, 0),
-                            simd_make_float4((float)rad, 0, 0, 6.0f),
+                            simd_make_float4(sRad, 0, 0, 6.0f),
                             clipV,
                             simd_make_float4(0, 0, 0, 0),
                         };
@@ -1488,7 +1911,7 @@ static NSString * const kCremaMetalShaderSource = @""
                             simd_make_float4(0.5f, 0.5f, 0.5f, (float)(0.14 * al)),
                             simd_make_float4(0.5f, 0.5f, 0.5f, (float)(0.14 * al)),
                             simd_make_float4(0, 0, 0, 0),
-                            simd_make_float4((float)rad, 0, 0, 0.0f),
+                            simd_make_float4(sRad, 0, 0, 0.0f),
                             clipV,
                             simd_make_float4(0, 0, 0, 0),
                         };
@@ -1499,6 +1922,7 @@ static NSString * const kCremaMetalShaderSource = @""
                 break;
             }
             case 10: { // OP_PUSH_CLIP (5 words)
+                if (w + 5 > g_word_len) { w = g_word_len; break; }
                 double rx = f64[w + 1], ry = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4];
                 double x0 = xf.a * rx + xf.c * ry + xf.tx,         y0 = xf.b * rx + xf.d * ry + xf.ty;
                 double x1 = xf.a * (rx + rw) + xf.c * ry + xf.tx,  y1 = xf.b * (rx + rw) + xf.d * ry + xf.ty;
@@ -1508,25 +1932,39 @@ static NSString * const kCremaMetalShaderSource = @""
                 double ny0 = fmax(clip.y0, fmin(fmin(y0, y1), fmin(y2, y3)));
                 double nx1 = fmin(clip.x1, fmax(fmax(x0, x1), fmax(x2, x3)));
                 double ny1 = fmin(clip.y1, fmax(fmax(y0, y1), fmax(y2, y3)));
-                if (clipTop < 63) {
-                    clipStack[++clipTop] = (CremaClip){nx0, ny0, fmax(nx0, nx1), fmax(ny0, ny1), NO, 0, 0, 0, 0};
+                if (clipTop + 1 >= _clipCap) {
+                    _clipCap *= 2;
+                    _clipStack = (CremaClip *)realloc(_clipStack, (size_t)_clipCap * sizeof(CremaClip));
+                }
+                BOOL isAxisAligned = (fabs(xf.b) < 1e-6 && fabs(xf.c) < 1e-6) || (fabs(xf.a) < 1e-6 && fabs(xf.d) < 1e-6);
+                if (isAxisAligned) {
+                    _clipStack[++clipTop] = (CremaClip){nx0, ny0, fmax(nx0, nx1), fmax(ny0, ny1), 0, 0, 0, 0, xf, 0, 0, 0, 0, 0, 0, 0, 0};
+                } else {
+                    [self emitQuadStencilPush:YES x0:x0 y0:y0 x1:x1 y1:y1 x2:x2 y2:y2 x3:x3 y3:y3
+                                       clipX0:clipV.x y0:clipV.y x1:clipV.z y1:clipV.w];
+                    _clipStack[++clipTop] = (CremaClip){nx0, ny0, fmax(nx0, nx1), fmax(ny0, ny1), 2, 0, 0, 0, xf, x0, y0, x1, y1, x2, y2, x3, y3};
                 }
                 w += 5;
                 break;
             }
             case 11: { // OP_POP_CLIP (1 word)
                 if (clipTop > 0) {
-                    CremaClip popped = clipStack[clipTop--];
-                    CremaClip cur = clipStack[clipTop];
-                    if (popped.isCircle) {
-                        [self emitCircleStencilPush:NO cx:popped.cx cy:popped.cy rx:popped.rx ry:popped.ry
+                    CremaClip popped = _clipStack[clipTop--];
+                    CremaClip cur = _clipStack[clipTop];
+                    if (popped.stencilKind == 1) {
+                        [self emitCircleStencilPush:NO cx:popped.cx cy:popped.cy r:popped.r xf:popped.xf
                                              clipX0:(float)cur.x0 y0:(float)cur.y0 x1:(float)cur.x1 y1:(float)cur.y1];
+                    } else if (popped.stencilKind == 2) {
+                        [self emitQuadStencilPush:NO x0:popped.qx0 y0:popped.qy0 x1:popped.qx1 y1:popped.qy1
+                                               x2:popped.qx2 y2:popped.qy2 x3:popped.qx3 y3:popped.qy3
+                                           clipX0:(float)cur.x0 y0:(float)cur.y0 x1:(float)cur.x1 y1:(float)cur.y1];
                     }
                 }
                 w += 1;
                 break;
             }
             case 12: { // OP_PUSH_TRANSFORM (6 words)
+                if (w + 6 > g_word_len) { w = g_word_len; break; }
                 double tx = f64[w + 1], ty = f64[w + 2], sx = f64[w + 3], sy = f64[w + 4], rotDeg = f64[w + 5];
                 double ma = sx, mb = 0.0, mc = 0.0, md = sy;
                 if (rotDeg != 0.0) {
@@ -1534,16 +1972,18 @@ static NSString * const kCremaMetalShaderSource = @""
                     double cs = cos(rad), sn = sin(rad);
                     ma = cs * sx; mb = sn * sx; mc = -sn * sy; md = cs * sy;
                 }
-                if (xfTop < 63) {
-                    xfStack[++xfTop] = (CremaXform){
-                        xf.a * ma + xf.c * mb,
-                        xf.b * ma + xf.d * mb,
-                        xf.a * mc + xf.c * md,
-                        xf.b * mc + xf.d * md,
-                        xf.a * tx + xf.c * ty + xf.tx,
-                        xf.b * tx + xf.d * ty + xf.ty,
-                    };
+                if (xfTop + 1 >= _xfCap) {
+                    _xfCap *= 2;
+                    _xfStack = (CremaXform *)realloc(_xfStack, (size_t)_xfCap * sizeof(CremaXform));
                 }
+                _xfStack[++xfTop] = (CremaXform){
+                    xf.a * ma + xf.c * mb,
+                    xf.b * ma + xf.d * mb,
+                    xf.a * mc + xf.c * md,
+                    xf.b * mc + xf.d * md,
+                    xf.a * tx + xf.c * ty + xf.tx,
+                    xf.b * tx + xf.d * ty + xf.ty,
+                };
                 w += 6;
                 break;
             }
@@ -1553,6 +1993,7 @@ static NSString * const kCremaMetalShaderSource = @""
                 break;
             }
             case 14: { // OP_IME_INPUT (10 words)
+                if (w + 10 > g_word_len) { w = g_word_len; break; }
                 NSString *val = crema_str_at(i32[(w + 1) * 2]);
                 NSString *ph  = crema_str_at(i32[(w + 1) * 2 + 1]);
                 double bx = f64[w + 2], by = f64[w + 3], bw = f64[w + 4], bh = f64[w + 5];
@@ -1575,24 +2016,10 @@ static NSString * const kCremaMetalShaderSource = @""
                 NSString *disp = val.length == 0 ? ph : val;
                 uint32_t dCol = val.length == 0 ? phCol : textCol;
                 if (disp.length > 0 && dCol != 0) {
-                    CremaGlyphEntry *e = [self glyphEntryFor:disp famCode:famCode wtClass:wtClass sz:sz rgbaCol:dCol dpr:fDpr];
-                    if (e) {
-                        double gx = (val.length == 0 ? ix : ix - scrollX) - e->padX;
-                        double gy = ty - e->ascent;
-                        float cr, cg, cb, ca;
-                        unpack_rgba_f(dCol, &cr, &cg, &cb, &ca);
-                        CremaUberInst ins = {
-                            simd_make_float4(roundf((float)gx * fDpr) * invDpr, roundf((float)gy * fDpr) * invDpr, e->logicalW, 0),
-                            simd_make_float4(0, e->logicalH, e->logicalW, e->logicalH),
-                            simd_make_float4(e->u0, e->v0, e->u1, e->v1),
-                            simd_make_float4(e->tinted ? cr : 1.0f, e->tinted ? cg : 1.0f, e->tinted ? cb : 1.0f, ca),
-                            simd_make_float4(0, 0, 0, 0),
-                            simd_make_float4(0, 0, e->tinted ? 1.0f : 0.0f, e->page == 0 ? 4.0f : 5.0f),
-                            iclip,
-                            simd_make_float4(0, 0, 0, 0),
-                        };
-                        [self pushUberInst:ins imgTex:nil];
-                    }
+                    double textX = val.length == 0 ? ix : ix - scrollX;
+                    CremaXform idXf = {1.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+                    [self emitTextRun:disp x:textX y:ty famCode:famCode wtClass:wtClass sz:sz
+                            alignCode:0 rgbaCol:dCol dpr:fDpr xf:idXf clipV:iclip];
                 }
                 if (carCol != 0) {
                     float cr, cg, cb, ca;
@@ -1616,17 +2043,15 @@ static NSString * const kCremaMetalShaderSource = @""
             }
             case 15: w += 1; break;
             case 16: { // OP_PUSH_CIRCLE_CLIP (4 words)
+                if (w + 4 > g_word_len) { w = g_word_len; break; }
                 double cx = f64[w + 1], cy = f64[w + 2], r = fmax(0.0, f64[w + 3]);
-                double scx = xf.a * cx + xf.c * cy + xf.tx;
-                double scy = xf.b * cx + xf.d * cy + xf.ty;
-                double srx = hypot(xf.a, xf.b) * r;
-                double sry = hypot(xf.c, xf.d) * r;
-                hasStencilClips = YES;
-                [self emitCircleStencilPush:YES cx:scx cy:scy rx:srx ry:sry
-                                     clipX0:clipV.x y0:clipV.y x1:clipV.z y1:clipV.w];
-                if (clipTop < 63) {
-                    clipStack[++clipTop] = (CremaClip){clip.x0, clip.y0, clip.x1, clip.y1, YES, scx, scy, srx, sry};
+                if (clipTop + 1 >= _clipCap) {
+                    _clipCap *= 2;
+                    _clipStack = (CremaClip *)realloc(_clipStack, (size_t)_clipCap * sizeof(CremaClip));
                 }
+                [self emitCircleStencilPush:YES cx:cx cy:cy r:r xf:xf
+                                     clipX0:clipV.x y0:clipV.y x1:clipV.z y1:clipV.w];
+                _clipStack[++clipTop] = (CremaClip){clip.x0, clip.y0, clip.x1, clip.y1, 1, cx, cy, r, xf, 0, 0, 0, 0, 0, 0, 0, 0};
                 w += 4;
                 break;
             }
@@ -1634,142 +2059,15 @@ static NSString * const kCremaMetalShaderSource = @""
         }
     }
 
-    // Ensure stencil attachment matches target texture dimensions
-    NSUInteger pxW = targetTex.width, pxH = targetTex.height;
-    if (!_stencilTex || _stencilW != pxW || _stencilH != pxH) {
-        MTLTextureDescriptor *std = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatStencil8
-                                                                                       width:pxW height:pxH mipmapped:NO];
-        std.storageMode = MTLStorageModePrivate;
-        std.usage = MTLTextureUsageRenderTarget;
-        _stencilTex = [_device newTextureWithDescriptor:std];
-        _stencilW = pxW;
-        _stencilH = pxH;
+    BOOL ok = NO;
+    if (!_frameFailed) {
+        ok = [self flushSubPassWithDrawable:drawable waitUntilDone:waitDone isFinal:YES];
     }
-
-    // Upload CPU buffers to this frame slot's shared MTLBuffers
-    NSUInteger uberBytes = (NSUInteger)_uberLen * sizeof(CremaUberInst);
-    if (uberBytes > 0) {
-        if (uberBytes > _uberMetalCaps[slot]) {
-            NSUInteger nc = _uberMetalCaps[slot] > 0 ? _uberMetalCaps[slot] : (2048 * sizeof(CremaUberInst));
-            while (nc < uberBytes) nc *= 2;
-            _uberMetalBufs[slot] = [_device newBufferWithLength:nc options:MTLResourceStorageModeShared];
-            _uberMetalCaps[slot] = nc;
-        }
-        memcpy(_uberMetalBufs[slot].contents, _uberCpu, uberBytes);
+    _curTargetTex = nil;
+    if (!_finalCommitted) {
+        dispatch_semaphore_signal(_inFlightSem);
     }
-    NSUInteger polyBytes = (NSUInteger)_polyLen * sizeof(CremaPolyVert);
-    if (polyBytes > 0) {
-        if (polyBytes > _polyMetalCaps[slot]) {
-            NSUInteger nc = _polyMetalCaps[slot] > 0 ? _polyMetalCaps[slot] : (16384 * sizeof(CremaPolyVert));
-            while (nc < polyBytes) nc *= 2;
-            _polyMetalBufs[slot] = [_device newBufferWithLength:nc options:MTLResourceStorageModeShared];
-            _polyMetalCaps[slot] = nc;
-        }
-        memcpy(_polyMetalBufs[slot].contents, _polyCpu, polyBytes);
-    }
-
-    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-    pass.colorAttachments[0].texture = targetTex;
-    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-    pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
-    pass.stencilAttachment.texture = _stencilTex;
-    pass.stencilAttachment.loadAction = hasStencilClips ? MTLLoadActionClear : MTLLoadActionDontCare;
-    pass.stencilAttachment.storeAction = MTLStoreActionDontCare;
-    pass.stencilAttachment.clearStencil = 0;
-
-    id<MTLCommandBuffer> cb = [_queue commandBuffer];
-    dispatch_semaphore_t sem = _inFlightSem;
-    [cb addCompletedHandler:^(id<MTLCommandBuffer> _Nonnull buf) {
-        (void)buf;
-        dispatch_semaphore_signal(sem);
-    }];
-
-    id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:pass];
-    [enc setViewport:(MTLViewport){0.0, 0.0, (double)pxW, (double)pxH, 0.0, 1.0}];
-    CremaUniforms u = { simd_make_float2((float)((double)pxW / dpr), (float)((double)pxH / dpr)), fDpr, 0.0f };
-    [enc setVertexBytes:&u length:sizeof(u) atIndex:1];
-    [enc setFragmentBytes:&u length:sizeof(u) atIndex:1];
-    [enc setFragmentTexture:(_atlasPages[0] ?: _dummyTex) atIndex:0];
-    [enc setFragmentTexture:(_atlasPages[1] ?: _dummyTex) atIndex:1];
-    [enc setFragmentTexture:_dummyTex atIndex:2];
-    [enc setFragmentSamplerState:_sampler atIndex:0];
-    [enc setDepthStencilState:_dsNone];
-
-    int32_t activePso = -1;
-    uint32_t stencilDepth = 0;
-    id<MTLTexture> boundImg = _dummyTex;
-    BOOL scissorFull = YES;
-    MTLScissorRect fullScissor = {0, 0, pxW, pxH};
-
-    for (int32_t ci = 0; ci < _cmdLen; ci++) {
-        CremaDrawCmd *cmd = &_cmds[ci];
-        if (cmd->kind == 0) {
-            if (!scissorFull) { [enc setScissorRect:fullScissor]; scissorFull = YES; }
-            if (activePso != 0) {
-                [enc setRenderPipelineState:_uberPso];
-                [enc setVertexBuffer:_uberMetalBufs[slot] offset:0 atIndex:0];
-                activePso = 0;
-            }
-            id<MTLTexture> wantImg = cmd->imgTex ?: _dummyTex;
-            if (wantImg != boundImg) {
-                [enc setFragmentTexture:wantImg atIndex:2];
-                boundImg = wantImg;
-            }
-            uint32_t baseInst = (uint32_t)cmd->start;
-            [enc setVertexBytes:&baseInst length:sizeof(baseInst) atIndex:2];
-            [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:(NSUInteger)cmd->count];
-        } else if (cmd->kind == 1) {
-            if (cmd->count <= 0) continue;
-            NSInteger sx = (NSInteger)fmax(0.0, floor((double)cmd->cx0 * dpr));
-            NSInteger sy = (NSInteger)fmax(0.0, floor((double)cmd->cy0 * dpr));
-            NSInteger ex = (NSInteger)fmin((double)pxW, ceil((double)cmd->cx1 * dpr));
-            NSInteger ey = (NSInteger)fmin((double)pxH, ceil((double)cmd->cy1 * dpr));
-            if (ex <= sx || ey <= sy) continue;
-            [enc setScissorRect:(MTLScissorRect){(NSUInteger)sx, (NSUInteger)sy, (NSUInteger)(ex - sx), (NSUInteger)(ey - sy)}];
-            scissorFull = NO;
-            if (activePso != 1) {
-                [enc setRenderPipelineState:_polyPso];
-                [enc setVertexBuffer:_polyMetalBufs[slot] offset:0 atIndex:0];
-                activePso = 1;
-            }
-            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:(NSUInteger)cmd->start vertexCount:(NSUInteger)cmd->count];
-        } else if (cmd->kind == 2 || cmd->kind == 3) {
-            NSInteger sx = (NSInteger)fmax(0.0, floor((double)cmd->cx0 * dpr));
-            NSInteger sy = (NSInteger)fmax(0.0, floor((double)cmd->cy0 * dpr));
-            NSInteger ex = (NSInteger)fmin((double)pxW, ceil((double)cmd->cx1 * dpr));
-            NSInteger ey = (NSInteger)fmin((double)pxH, ceil((double)cmd->cy1 * dpr));
-            if (ex > sx && ey > sy) {
-                [enc setScissorRect:(MTLScissorRect){(NSUInteger)sx, (NSUInteger)sy, (NSUInteger)(ex - sx), (NSUInteger)(ey - sy)}];
-                scissorFull = NO;
-            }
-            [enc setRenderPipelineState:_stencilOnlyPso];
-            [enc setVertexBuffer:_polyMetalBufs[slot] offset:0 atIndex:0];
-            activePso = 2;
-            [enc setStencilReferenceValue:stencilDepth];
-            if (cmd->kind == 2) {
-                [enc setDepthStencilState:_dsPush];
-                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:(NSUInteger)cmd->start vertexCount:(NSUInteger)cmd->count];
-                stencilDepth++;
-            } else {
-                [enc setDepthStencilState:_dsPop];
-                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:(NSUInteger)cmd->start vertexCount:(NSUInteger)cmd->count];
-                if (stencilDepth > 0) stencilDepth--;
-            }
-            if (stencilDepth > 0) {
-                [enc setStencilReferenceValue:stencilDepth];
-                [enc setDepthStencilState:_dsTest];
-            } else {
-                [enc setDepthStencilState:_dsNone];
-            }
-        }
-    }
-
-    [enc endEncoding];
-    if (drawable) [cb presentDrawable:drawable];
-    [cb commit];
-    if (waitDone) [cb waitUntilCompleted];
-    return YES;
+    return ok;
 }
 
 @end
@@ -1817,6 +2115,27 @@ static CGColorRef crema_cached_cgcolor(uint32_t u, CGColorSpaceRef cs) {
     keys[idx] = u;
     vals[idx] = c;
     return c;
+}
+
+static CGColorRef crema_retain_cgcolor(uint32_t u, CGColorSpaceRef cs) {
+    CGColorRef c = crema_cached_cgcolor(u, cs);
+    return c ? CGColorRetain(c) : NULL;
+}
+
+static CGImageRef crema_cached_cgimage(NSString *key) {
+    if (key.length == 0) return NULL;
+    static NSMutableDictionary<NSString *, id> *cache = nil;
+    if (!cache) cache = [[NSMutableDictionary alloc] initWithCapacity:32];
+    id hit = cache[key];
+    if (hit) return (hit == [NSNull null]) ? NULL : (__bridge CGImageRef)hit;
+    NSImage *img = [[NSImage alloc] initWithContentsOfFile:key];
+    CGImageRef cgImg = img ? [img CGImageForProposedRect:NULL context:nil hints:nil] : NULL;
+    if (cgImg) {
+        cache[key] = (__bridge id)cgImg;
+        return cgImg;
+    }
+    cache[key] = [NSNull null];
+    return NULL;
 }
 
 static CremaCTLineEntry *crema_cached_ctline(NSString *txt, int32_t famCode, int32_t wtClass, double sz, uint32_t rgbaCol, CGColorSpaceRef cs) {
@@ -1883,25 +2202,35 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
         int32_t aux = i32[w * 2 + 1];
         switch (op) {
             case 1: { // OP_CLEAR_BG
+                if (w + 3 > g_word_len) { w = g_word_len; break; }
                 uint32_t c0 = (uint32_t)i32[(w + 1) * 2]; if (c0 == 0) c0 = 0xFFFFFFFFu;
                 uint32_t c1 = (uint32_t)i32[(w + 1) * 2 + 1]; if (c1 == 0) c1 = c0;
                 uint32_t c2 = (uint32_t)i32[(w + 2) * 2]; if (c2 == 0) c2 = c1;
                 if (c0 == c1 && c1 == c2) {
-                    CGContextSetFillColorWithColor(cg, crema_cached_cgcolor(c0, cs));
+                    CGColorRef gc0 = crema_retain_cgcolor(c0, cs);
+                    CGContextSetFillColorWithColor(cg, gc0);
                     CGContextFillRect(cg, CGRectMake(0, 0, viewW, viewH));
+                    if (gc0) CGColorRelease(gc0);
                 } else {
-                    CFTypeRef cols[3] = { crema_cached_cgcolor(c0, cs), crema_cached_cgcolor(c1, cs), crema_cached_cgcolor(c2, cs) };
+                    CGColorRef gc0 = crema_retain_cgcolor(c0, cs);
+                    CGColorRef gc1 = crema_retain_cgcolor(c1, cs);
+                    CGColorRef gc2 = crema_retain_cgcolor(c2, cs);
+                    CFTypeRef cols[3] = { gc0, gc1, gc2 };
                     CFArrayRef arr = CFArrayCreate(NULL, cols, 3, &kCFTypeArrayCallBacks);
                     CGFloat locs[3] = {0.0, 0.55, 1.0};
                     CGGradientRef grad = CGGradientCreateWithColors(cs, arr, locs);
                     CGContextDrawLinearGradient(cg, grad, CGPointMake(0, 0), CGPointMake(0, viewH), 0);
                     CGGradientRelease(grad);
                     CFRelease(arr);
+                    if (gc0) CGColorRelease(gc0);
+                    if (gc1) CGColorRelease(gc1);
+                    if (gc2) CGColorRelease(gc2);
                 }
                 w += 3;
                 break;
             }
             case 2: { // OP_RECT
+                if (w + 11 > g_word_len) { w = g_word_len; break; }
                 CGRect r = CGRectMake(f64[w + 1], f64[w + 2], f64[w + 3], f64[w + 4]);
                 CGFloat rad = f64[w + 5];
                 uint32_t cTopU = (uint32_t)i32[(w + 6) * 2];
@@ -1912,42 +2241,53 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
                 if (r.size.width > 0 && r.size.height > 0) {
                     BOOL hasSh = (cShU != 0 && shBlur > 0.0);
                     if (hasSh) {
+                        CGColorRef gSh = crema_retain_cgcolor(cShU, cs);
                         CGContextSaveGState(cg);
-                        CGContextSetShadowWithColor(cg, CGSizeMake(0, -shY), shBlur, crema_cached_cgcolor(cShU, cs));
+                        CGContextSetShadowWithColor(cg, CGSizeMake(0, -shY), shBlur, gSh);
+                        if (gSh) CGColorRelease(gSh);
                     }
                     if (cTopU || cBotU) {
                         uint32_t u1 = cTopU ? cTopU : cBotU;
                         uint32_t u2 = cBotU ? cBotU : cTopU;
                         if (u1 == u2) {
+                            CGColorRef g1 = crema_retain_cgcolor(u1, cs);
                             cg_add_round_rect(cg, r, rad);
-                            CGContextSetFillColorWithColor(cg, crema_cached_cgcolor(u1, cs));
+                            CGContextSetFillColorWithColor(cg, g1);
                             CGContextFillPath(cg);
+                            if (g1) CGColorRelease(g1);
                         } else {
                             CGContextSaveGState(cg);
                             cg_add_round_rect(cg, r, rad);
                             CGContextClip(cg);
-                            CFTypeRef cols[2] = { crema_cached_cgcolor(u1, cs), crema_cached_cgcolor(u2, cs) };
+                            CGColorRef g1 = crema_retain_cgcolor(u1, cs);
+                            CGColorRef g2 = crema_retain_cgcolor(u2, cs);
+                            CFTypeRef cols[2] = { g1, g2 };
                             CFArrayRef arr = CFArrayCreate(NULL, cols, 2, &kCFTypeArrayCallBacks);
                             CGFloat locs[2] = {0.0, 1.0};
                             CGGradientRef grad = CGGradientCreateWithColors(cs, arr, locs);
                             CGContextDrawLinearGradient(cg, grad, CGPointMake(r.origin.x, r.origin.y), CGPointMake(r.origin.x, CGRectGetMaxY(r)), 0);
                             CGGradientRelease(grad);
                             CFRelease(arr);
+                            if (g1) CGColorRelease(g1);
+                            if (g2) CGColorRelease(g2);
                             CGContextRestoreGState(cg);
                         }
                     }
                     if (hasSh) CGContextRestoreGState(cg);
                     if (cBdU && lw > 0.0) {
+                        CGColorRef gBd = crema_retain_cgcolor(cBdU, cs);
                         cg_add_round_rect(cg, r, rad);
-                        CGContextSetStrokeColorWithColor(cg, crema_cached_cgcolor(cBdU, cs));
+                        CGContextSetStrokeColorWithColor(cg, gBd);
                         CGContextSetLineWidth(cg, lw);
                         CGContextStrokePath(cg);
+                        if (gBd) CGColorRelease(gBd);
                     }
                 }
                 w += 11;
                 break;
             }
             case 3: { // OP_PROGRESS_BAR
+                if (w + 10 > g_word_len) { w = g_word_len; break; }
                 CGRect r = CGRectMake(f64[w + 1], f64[w + 2], f64[w + 3], f64[w + 4]);
                 CGFloat rad = f64[w + 5], ratio = f64[w + 6], trail = f64[w + 7];
                 uint32_t cStart = (uint32_t)i32[(w + 8) * 2];
@@ -1955,33 +2295,43 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
                 uint32_t cTrail = (uint32_t)i32[(w + 9) * 2];
                 uint32_t cTrack = (uint32_t)i32[(w + 9) * 2 + 1];
                 if (cTrack) {
+                    CGColorRef gTrk = crema_retain_cgcolor(cTrack, cs);
                     cg_add_round_rect(cg, r, rad);
-                    CGContextSetFillColorWithColor(cg, crema_cached_cgcolor(cTrack, cs));
+                    CGContextSetFillColorWithColor(cg, gTrk);
                     CGContextFillPath(cg);
+                    if (gTrk) CGColorRelease(gTrk);
                 }
                 if (cTrail && trail > ratio + 0.004) {
+                    CGColorRef gTrl = crema_retain_cgcolor(cTrail, cs);
                     cg_add_round_rect(cg, CGRectMake(r.origin.x, r.origin.y, r.size.width * trail, r.size.height), rad);
-                    CGContextSetFillColorWithColor(cg, crema_cached_cgcolor(cTrail, cs));
+                    CGContextSetFillColorWithColor(cg, gTrl);
                     CGContextFillPath(cg);
+                    if (gTrl) CGColorRelease(gTrl);
                 }
                 if (cStart && ratio > 0.003) {
                     CGFloat fw = fmax(r.size.height, r.size.width * ratio);
                     CGRect fr = CGRectMake(r.origin.x, r.origin.y, fw, r.size.height);
                     if (cStart == cEnd) {
+                        CGColorRef gS = crema_retain_cgcolor(cStart, cs);
                         cg_add_round_rect(cg, fr, rad);
-                        CGContextSetFillColorWithColor(cg, crema_cached_cgcolor(cStart, cs));
+                        CGContextSetFillColorWithColor(cg, gS);
                         CGContextFillPath(cg);
+                        if (gS) CGColorRelease(gS);
                     } else {
                         CGContextSaveGState(cg);
                         cg_add_round_rect(cg, fr, rad);
                         CGContextClip(cg);
-                        CFTypeRef cols[2] = { crema_cached_cgcolor(cStart, cs), crema_cached_cgcolor(cEnd, cs) };
+                        CGColorRef gS = crema_retain_cgcolor(cStart, cs);
+                        CGColorRef gE = crema_retain_cgcolor(cEnd, cs);
+                        CFTypeRef cols[2] = { gS, gE };
                         CFArrayRef arr = CFArrayCreate(NULL, cols, 2, &kCFTypeArrayCallBacks);
                         CGFloat locs[2] = {0.0, 1.0};
                         CGGradientRef grad = CGGradientCreateWithColors(cs, arr, locs);
                         CGContextDrawLinearGradient(cg, grad, CGPointMake(fr.origin.x, fr.origin.y), CGPointMake(CGRectGetMaxX(fr), fr.origin.y), 0);
                         CGGradientRelease(grad);
                         CFRelease(arr);
+                        if (gS) CGColorRelease(gS);
+                        if (gE) CGColorRelease(gE);
                         CGContextRestoreGState(cg);
                     }
                 }
@@ -1989,19 +2339,22 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
                 break;
             }
             case 4: { // OP_ELLIPSE
+                if (w + 7 > g_word_len) { w = g_word_len; break; }
                 CGRect er = CGRectMake(f64[w + 1] - f64[w + 3], f64[w + 2] - f64[w + 4], f64[w + 3] * 2.0, f64[w + 4] * 2.0);
                 uint32_t cFill = (uint32_t)i32[(w + 5) * 2];
                 uint32_t cStrk = (uint32_t)i32[(w + 5) * 2 + 1];
-                if (cFill) { CGContextSetFillColorWithColor(cg, crema_cached_cgcolor(cFill, cs)); CGContextFillEllipseInRect(cg, er); }
-                if (cStrk && f64[w + 6] > 0) { CGContextSetStrokeColorWithColor(cg, crema_cached_cgcolor(cStrk, cs)); CGContextSetLineWidth(cg, f64[w + 6]); CGContextStrokeEllipseInRect(cg, er); }
+                if (cFill) { CGColorRef gf = crema_retain_cgcolor(cFill, cs); CGContextSetFillColorWithColor(cg, gf); CGContextFillEllipseInRect(cg, er); if (gf) CGColorRelease(gf); }
+                if (cStrk && f64[w + 6] > 0) { CGColorRef gs = crema_retain_cgcolor(cStrk, cs); CGContextSetStrokeColorWithColor(cg, gs); CGContextSetLineWidth(cg, f64[w + 6]); CGContextStrokeEllipseInRect(cg, er); if (gs) CGColorRelease(gs); }
                 w += 7;
                 break;
             }
             case 5: { // OP_LINE
+                if (w + 7 > g_word_len) { w = g_word_len; break; }
                 uint32_t col = (uint32_t)i32[(w + 6) * 2];
                 if (col && f64[w + 5] > 0) {
+                    CGColorRef gc = crema_retain_cgcolor(col, cs);
                     CGContextSaveGState(cg);
-                    CGContextSetStrokeColorWithColor(cg, crema_cached_cgcolor(col, cs));
+                    CGContextSetStrokeColorWithColor(cg, gc);
                     CGContextSetLineWidth(cg, f64[w + 5]);
                     CGContextSetLineCap(cg, kCGLineCapRound);
                     if ((aux & 1) != 0) { CGFloat dash[2] = {5.0, 5.0}; CGContextSetLineDash(cg, 0, dash, 2); }
@@ -2009,12 +2362,14 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
                     CGContextAddLineToPoint(cg, f64[w + 3], f64[w + 4]);
                     CGContextStrokePath(cg);
                     CGContextRestoreGState(cg);
+                    if (gc) CGColorRelease(gc);
                 }
                 w += 7;
                 break;
             }
             case 6: { // OP_POLYGON
                 int32_t nPts = aux;
+                if (nPts < 0 || w + 3 > g_word_len || (int64_t)nPts * 2 > (int64_t)(g_word_len - w - 3)) { w = g_word_len; break; }
                 uint32_t cFill = (uint32_t)i32[(w + 1) * 2];
                 uint32_t cStrk = (uint32_t)i32[(w + 1) * 2 + 1];
                 CGFloat lw = f64[w + 2];
@@ -2024,17 +2379,25 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
                     for (int32_t i = 1; i < nPts; i++) CGContextAddLineToPoint(cg, f64[w + 3 + i * 2], f64[w + 4 + i * 2]);
                     CGContextClosePath(cg);
                     if (cFill && cStrk && lw > 0) {
-                        CGContextSetFillColorWithColor(cg, crema_cached_cgcolor(cFill, cs));
-                        CGContextSetStrokeColorWithColor(cg, crema_cached_cgcolor(cStrk, cs));
+                        CGColorRef gf = crema_retain_cgcolor(cFill, cs);
+                        CGColorRef gs = crema_retain_cgcolor(cStrk, cs);
+                        CGContextSetFillColorWithColor(cg, gf);
+                        CGContextSetStrokeColorWithColor(cg, gs);
                         CGContextSetLineWidth(cg, lw);
                         CGContextDrawPath(cg, kCGPathFillStroke);
+                        if (gf) CGColorRelease(gf);
+                        if (gs) CGColorRelease(gs);
                     } else if (cFill) {
-                        CGContextSetFillColorWithColor(cg, crema_cached_cgcolor(cFill, cs));
+                        CGColorRef gf = crema_retain_cgcolor(cFill, cs);
+                        CGContextSetFillColorWithColor(cg, gf);
                         CGContextFillPath(cg);
+                        if (gf) CGColorRelease(gf);
                     } else if (cStrk && lw > 0) {
-                        CGContextSetStrokeColorWithColor(cg, crema_cached_cgcolor(cStrk, cs));
+                        CGColorRef gs = crema_retain_cgcolor(cStrk, cs);
+                        CGContextSetStrokeColorWithColor(cg, gs);
                         CGContextSetLineWidth(cg, lw);
                         CGContextStrokePath(cg);
+                        if (gs) CGColorRelease(gs);
                     }
                 }
                 w += 3 + nPts * 2;
@@ -2042,6 +2405,7 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
             }
             case 7: { // OP_RIBBON — single-pass tangent/normal compute
                 int32_t nPts = aux;
+                if (nPts < 0 || w + 3 > g_word_len || (int64_t)nPts * 3 > (int64_t)(g_word_len - w - 3)) { w = g_word_len; break; }
                 uint32_t baseCol = (uint32_t)i32[(w + 1) * 2];
                 CGFloat baseAl = f64[w + 2];
                 if (nPts >= 2 && baseCol && baseAl > 0.001) {
@@ -2078,7 +2442,9 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
                     uint32_t a1u = (uint32_t)fmin(255.0, fmax(0.0, round(ca * baseAl * 255.0)));
                     uint32_t c0 = (baseCol & 0xFFFFFF00u) | a0u;
                     uint32_t c1 = (baseCol & 0xFFFFFF00u) | a1u;
-                    CFTypeRef cols[2] = { crema_cached_cgcolor(c0, cs), crema_cached_cgcolor(c1, cs) };
+                    CGColorRef g0 = crema_retain_cgcolor(c0, cs);
+                    CGColorRef g1 = crema_retain_cgcolor(c1, cs);
+                    CFTypeRef cols[2] = { g0, g1 };
                     CFArrayRef arr = CFArrayCreate(NULL, cols, 2, &kCFTypeArrayCallBacks);
                     CGFloat locs[2] = {0.0, 1.0};
                     CGGradientRef grad = CGGradientCreateWithColors(cs, arr, locs);
@@ -2086,12 +2452,15 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
                     CGContextDrawLinearGradient(cg, grad, CGPointMake(f64[pStart], f64[pStart + 1]), CGPointMake(f64[pEnd], f64[pEnd + 1]), 0);
                     CGGradientRelease(grad);
                     CFRelease(arr);
+                    if (g0) CGColorRelease(g0);
+                    if (g1) CGColorRelease(g1);
                     CGContextRestoreGState(cg);
                 }
                 w += 3 + nPts * 3;
                 break;
             }
-            case 8: { // OP_TEXT — cached CTLineRef, skip measure on AlignLeft
+            case 8: { // OP_TEXT — cached CTLineRef
+                if (w + 5 > g_word_len) { w = g_word_len; break; }
                 NSString *txt = crema_str_at(aux);
                 if (txt.length > 0) {
                     CGFloat x = f64[w + 1], y = f64[w + 2], sz = f64[w + 3];
@@ -2109,8 +2478,35 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
                 w += 5;
                 break;
             }
-            case 9:   w += 7; break; // OP_IMAGE fallback
+            case 9: { // OP_IMAGE — local asset CGImageRef with rounded clip + placeholder fallback
+                if (w + 7 > g_word_len) { w = g_word_len; break; }
+                NSString *key = crema_str_at(aux);
+                CGRect r = CGRectMake(f64[w + 1], f64[w + 2], f64[w + 3], f64[w + 4]);
+                CGFloat rad = f64[w + 5], al = f64[w + 6];
+                if (r.size.width > 0 && r.size.height > 0 && al > 0.001) {
+                    CGContextSaveGState(cg);
+                    CGContextSetAlpha(cg, al);
+                    cg_add_round_rect(cg, r, rad);
+                    CGContextClip(cg);
+                    CGImageRef cgImg = crema_cached_cgimage(key);
+                    if (cgImg) {
+                        // Flip vertically inside flipped Cocoa context so image draws upright
+                        CGContextTranslateCTM(cg, r.origin.x, r.origin.y + r.size.height);
+                        CGContextScaleCTM(cg, 1.0, -1.0);
+                        CGContextDrawImage(cg, CGRectMake(0, 0, r.size.width, r.size.height), cgImg);
+                    } else {
+                        CGColorRef ph = crema_retain_cgcolor(0x80808024u, cs);
+                        CGContextSetFillColorWithColor(cg, ph);
+                        CGContextFillRect(cg, r);
+                        if (ph) CGColorRelease(ph);
+                    }
+                    CGContextRestoreGState(cg);
+                }
+                w += 7;
+                break;
+            }
             case 10: { // OP_PUSH_CLIP
+                if (w + 5 > g_word_len) { w = g_word_len; break; }
                 CGContextSaveGState(cg);
                 CGContextClipToRect(cg, CGRectMake(f64[w + 1], f64[w + 2], f64[w + 3], f64[w + 4]));
                 w += 5;
@@ -2118,6 +2514,7 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
             }
             case 11: { CGContextRestoreGState(cg); w += 1; break; }
             case 12: { // OP_PUSH_TRANSFORM
+                if (w + 6 > g_word_len) { w = g_word_len; break; }
                 CGContextSaveGState(cg);
                 CGContextTranslateCTM(cg, f64[w + 1], f64[w + 2]);
                 if (f64[w + 5] != 0.0) CGContextRotateCTM(cg, f64[w + 5] * M_PI / 180.0);
@@ -2127,6 +2524,7 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
             }
             case 13: { CGContextRestoreGState(cg); w += 1; break; }
             case 14: { // OP_IME_INPUT (10 words)
+                if (w + 10 > g_word_len) { w = g_word_len; break; }
                 NSString *val = crema_str_at(i32[(w + 1) * 2]);
                 NSString *ph  = crema_str_at(i32[(w + 1) * 2 + 1]);
                 CGFloat bx = f64[w + 2], by = f64[w + 3], bw = f64[w + 4], bh = f64[w + 5];
@@ -2158,14 +2556,17 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
                     CGContextSetTextPosition(cg, ix - scrollX, ty);
                     CTLineDraw(valLine->line, cg);
                 }
-                CGContextSetFillColorWithColor(cg, crema_cached_cgcolor(carCol, cs));
+                CGColorRef gCar = crema_retain_cgcolor(carCol, cs);
+                CGContextSetFillColorWithColor(cg, gCar);
                 CGContextFillRect(cg, CGRectMake(ix + prefixW - scrollX + 1.0, by + (bh - sz * 1.18) * 0.5, 1.6, sz * 1.18));
+                if (gCar) CGColorRelease(gCar);
                 CGContextRestoreGState(cg);
                 w += 10;
                 break;
             }
             case 15: w += 1; break;
             case 16: { // OP_PUSH_CIRCLE_CLIP
+                if (w + 4 > g_word_len) { w = g_word_len; break; }
                 CGFloat cx = f64[w + 1], cy = f64[w + 2], r = f64[w + 3];
                 CGContextSaveGState(cg);
                 CGContextBeginPath(cg);
@@ -2334,7 +2735,10 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
 - (void)keyDown:(NSEvent *)ev {
     NSString *chars = ev.charactersIgnoringModifiers;
     if (chars.length > 0) {
-        crema_key_down(sdr_dup_cstr(chars.UTF8String), NULL);
+        NSData *utf8 = [chars dataUsingEncoding:NSUTF8StringEncoding];
+        if (utf8 && utf8.length > 0) {
+            crema_key_down(sdr_dup_bytes((const char *)utf8.bytes, utf8.length), NULL);
+        }
     }
 }
 
@@ -2402,18 +2806,24 @@ int main(int argc, const char *argv[]) {
                 if (dumpPngPath) {
                     size_t rw = 2560, rh = 1600;
                     uint8_t *buf = (uint8_t *)malloc(rw * rh * 4);
+                    if (!buf) { fprintf(stderr, "Failed to allocate PNG readback buffer\n"); return 1; }
                     [offTex getBytes:buf bytesPerRow:rw * 4 fromRegion:MTLRegionMake2D(0, 0, rw, rh) mipmapLevel:0];
                     CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
                     CGContextRef bm = CGBitmapContextCreate(buf, rw, rh, 8, rw * 4, cs,
                         (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-                    CGImageRef img = CGBitmapContextCreateImage(bm);
-                    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:img];
-                    NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                    [png writeToFile:[NSString stringWithUTF8String:dumpPngPath] atomically:YES];
-                    CGImageRelease(img);
-                    CGContextRelease(bm);
+                    CGImageRef img = bm ? CGBitmapContextCreateImage(bm) : NULL;
+                    NSBitmapImageRep *rep = img ? [[NSBitmapImageRep alloc] initWithCGImage:img] : nil;
+                    NSData *png = rep ? [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] : nil;
+                    NSString *outPath = [NSString stringWithUTF8String:dumpPngPath];
+                    BOOL wrote = (png && outPath) ? [png writeToFile:outPath atomically:YES] : NO;
+                    if (img) CGImageRelease(img);
+                    if (bm) CGContextRelease(bm);
                     CGColorSpaceRelease(cs);
                     free(buf);
+                    if (!wrote) {
+                        fprintf(stderr, "Failed to write PNG to %s\n", dumpPngPath);
+                        return 1;
+                    }
                 }
             } else {
                 CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -2424,10 +2834,17 @@ int main(int argc, const char *argv[]) {
                 crema_render_quartz2d(bm, 1280.0, 800.0);
                 if (dumpPngPath) {
                     CGImageRef img = CGBitmapContextCreateImage(bm);
-                    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:img];
-                    NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                    [png writeToFile:[NSString stringWithUTF8String:dumpPngPath] atomically:YES];
-                    CGImageRelease(img);
+                    NSBitmapImageRep *rep = img ? [[NSBitmapImageRep alloc] initWithCGImage:img] : nil;
+                    NSData *png = rep ? [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] : nil;
+                    NSString *outPath = [NSString stringWithUTF8String:dumpPngPath];
+                    BOOL wrote = (png && outPath) ? [png writeToFile:outPath atomically:YES] : NO;
+                    if (img) CGImageRelease(img);
+                    if (!wrote) {
+                        CGContextRelease(bm);
+                        CGColorSpaceRelease(cs);
+                        fprintf(stderr, "Failed to write PNG to %s\n", dumpPngPath);
+                        return 1;
+                    }
                 }
                 CGContextRelease(bm);
                 CGColorSpaceRelease(cs);

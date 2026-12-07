@@ -375,13 +375,15 @@ function compileWebGLProgram(gl, vsSrc, fsSrc) {
 }
 
 class CremaWebGLRenderer {
-  constructor(gl, canvas, fonts, assetsPrefix, onClearBg, onImageReady) {
+  constructor(gl, canvas, fonts, assetsPrefix, onClearBg, onImageReady, cacheClearBg = false) {
     this.gl = gl;
     this.canvas = canvas;
     this.fonts = fonts;
     this.assetsPrefix = assetsPrefix;
     this.onClearBg = onClearBg;
     this.onImageReady = onImageReady;
+    this.cacheClearBg = !!cacheClearBg;
+    this.disposed = false;
 
     this.uberProg = compileWebGLProgram(gl, UBER_VS, UBER_FS);
     this.uUberVp = gl.getUniformLocation(this.uberProg, "u_viewport");
@@ -475,6 +477,15 @@ class CremaWebGLRenderer {
     this.curPolyBatch = null;
     this.curScissor = null;
     this.stencilDepth = 0;
+    this.pageUsedThisFrame = [false, false];
+    this.frameCleared = false;
+    this.framePxW = 1;
+    this.framePxH = 1;
+    this.frameCssW = 1;
+    this.frameCssH = 1;
+    this.frameDpr = 1;
+    this.frameHasStencil = false;
+    this.frameStencilDepth = 0;
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -486,7 +497,7 @@ class CremaWebGLRenderer {
   }
 
   resolveFontStr(famCode, weight, sz) {
-    const key = ((famCode & 7) << 21) | ((weight & 1023) << 11) | (Math.round(sz * 10) & 2047);
+    const key = (famCode & 7) + weight * 8 + Math.round(sz * 10) * 8192;
     let s = this.fontCache.get(key);
     if (s === undefined) {
       const fam = famCode === 1 ? this.fonts.serif : famCode === 2 ? this.fonts.mono : this.fonts.sans;
@@ -539,6 +550,10 @@ class CremaWebGLRenderer {
 
   rotatePage() {
     const nextIdx = (this.activePage + 1) % this.pages.length;
+    if (this.pageUsedThisFrame[nextIdx] && this.cmds.length > 0) {
+      // Flush already-queued draws referencing `nextIdx` before wiping & reusing the page
+      this.flushPending();
+    }
     if (!this.pages[nextIdx]) this.pages[nextIdx] = this.makeAtlasPage(nextIdx);
     else {
       this.clearAtlasPage(nextIdx, this.pages[nextIdx]);
@@ -560,10 +575,13 @@ class CremaWebGLRenderer {
   getAtlasEntry(str, famCode, weight, sz, r, g, b, dpr) {
     if (!str) return null;
     if (this.cachedDpr === 0) this.cachedDpr = dpr;
-    else if (Math.abs(dpr - this.cachedDpr) > 0.01) this.resetAllPages(dpr);
+    else if (Math.abs(dpr - this.cachedDpr) > 0.01) {
+      if (this.cmds.length > 0) this.flushPending();
+      this.resetAllPages(dpr);
+    }
 
     const isColorEmoji = hasSurrogatePair(str);
-    const styleKey = ((famCode & 7) << 21) | ((weight & 1023) << 11) | (Math.round(sz * 10) & 2047);
+    const styleKey = (famCode & 7) + weight * 8 + Math.round(sz * 10) * 8192;
     let sub;
     if (!isColorEmoji) {
       sub = this.monoStyleCache.get(styleKey);
@@ -574,7 +592,10 @@ class CremaWebGLRenderer {
       if (!sub) { sub = new Map(); this.emojiStyleCache.set(ck, sub); }
     }
     const hit = sub.get(str);
-    if (hit) return hit;
+    if (hit) {
+      this.pageUsedThisFrame[hit.page] = true;
+      return hit;
+    }
 
     const fontStr = this.resolveFontStr(famCode, weight, sz);
     const invDpr = dpr > 0 ? 1.0 / dpr : 1.0;
@@ -637,7 +658,74 @@ class CremaWebGLRenderer {
     p.shelfX += pxW + 2;
     if (pxH > p.shelfH) p.shelfH = pxH;
     sub.set(str, entry);
+    this.pageUsedThisFrame[entry.page] = true;
     return entry;
+  }
+
+  emitTextRun(txt, x, y, famCode, weight, sz, alignCode, cr, cg, cb, ca, dpr, xf, clipX0, clipY0, clipX1, clipY1) {
+    if (!txt) return;
+    const isAxisAligned = xf[1] === 0 && xf[2] === 0 && xf[0] === 1 && xf[3] === 1;
+    const invDpr = dpr > 0 ? 1.0 / dpr : 1.0;
+
+    const emitEntry = (e, baseX) => {
+      const gx = baseX - e.padX;
+      const gy = y - e.ascent;
+      const ox = xf[0] * gx + xf[2] * gy + xf[4];
+      const oy = xf[1] * gx + xf[3] * gy + xf[5];
+      const ux = xf[0] * e.logicalW, uy = xf[1] * e.logicalW;
+      const vx = xf[2] * e.logicalH, vy = xf[3] * e.logicalH;
+      const sx = isAxisAligned ? Math.round(ox * dpr) * invDpr : ox;
+      const sy = isAxisAligned ? Math.round(oy * dpr) * invDpr : oy;
+      this.pushUber(
+        sx, sy, ux, uy, vx, vy, Math.hypot(ux, uy), Math.hypot(vx, vy),
+        e.u0, e.v0, e.u1, e.v1,
+        e.tinted ? cr : 1.0, e.tinted ? cg : 1.0, e.tinted ? cb : 1.0, ca,
+        0, 0, 0, 0,
+        0, 0, e.tinted ? 1.0 : 0.0, e.page === 0 ? 4.0 : 5.0,
+        clipX0, clipY0, clipX1, clipY1,
+        0, 0, 0, 0, null
+      );
+    };
+
+    const direct = this.getAtlasEntry(txt, famCode, weight, sz, cr, cg, cb, dpr);
+    if (direct) {
+      const drawX = alignCode === 1 ? x - direct.adv * 0.5 : (alignCode === 2 ? x - direct.adv : x);
+      emitEntry(direct, drawX);
+      return;
+    }
+
+    // Oversized text (> single atlas page width): split into UTF-16 surrogate-safe chunks
+    const fontStr = this.resolveFontStr(famCode, weight, sz);
+    const totalAdv = alignCode !== 0 ? this.measureTextWidth(txt, fontStr) : 0;
+    let curX = alignCode === 1 ? x - totalAdv * 0.5 : (alignCode === 2 ? x - totalAdv : x);
+    const maxChunkChars = Math.max(8, Math.floor((this.atlasSize - 64) / Math.max(1, sz * dpr * 1.3)));
+    let pos = 0;
+    const len = txt.length;
+    while (pos < len) {
+      let end = Math.min(len, pos + maxChunkChars);
+      if (end < len) {
+        const c = txt.charCodeAt(end - 1);
+        if (c >= 0xd800 && c <= 0xdbff) end = Math.min(len, end + 1);
+      }
+      let chunk = txt.slice(pos, end);
+      let ce = this.getAtlasEntry(chunk, famCode, weight, sz, cr, cg, cb, dpr);
+      while (!ce && chunk.length > 2) {
+        end = pos + Math.max(1, Math.floor((end - pos) / 2));
+        const c = txt.charCodeAt(end - 1);
+        if (c >= 0xd800 && c <= 0xdbff && end < len) end++;
+        chunk = txt.slice(pos, end);
+        ce = this.getAtlasEntry(chunk, famCode, weight, sz, cr, cg, cb, dpr);
+      }
+      if (ce) {
+        if (!isAxisAligned || (curX + ce.adv >= clipX0 - 32 && curX <= clipX1 + 32)) {
+          emitEntry(ce, curX);
+        }
+        curX += ce.adv;
+      } else {
+        curX += this.measureTextWidth(chunk, fontStr);
+      }
+      pos = end;
+    }
   }
 
   getImageEntry(key) {
@@ -650,7 +738,9 @@ class CremaWebGLRenderer {
     img.decoding = "async";
     img.crossOrigin = "anonymous";
     img.onload = () => {
+      if (this.disposed) return;
       const gl = this.gl;
+      if (typeof gl.isContextLost === "function" && gl.isContextLost()) return;
       const tex = gl.createTexture();
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -675,10 +765,12 @@ class CremaWebGLRenderer {
   ensureClearBgTex(cssW, cssH) {
     const cw = Math.max(1, Math.round(cssW));
     const ch = Math.max(1, Math.round(cssH));
-    if (this.clearBgTex && this.clearBgW === cw && this.clearBgH === ch) return this.clearBgTex;
+    if (this.cacheClearBg && this.clearBgTex && this.clearBgW === cw && this.clearBgH === ch) {
+      return this.clearBgTex;
+    }
     if (!this.clearBgCanvas) this.clearBgCanvas = document.createElement("canvas");
-    this.clearBgCanvas.width = cw;
-    this.clearBgCanvas.height = ch;
+    if (this.clearBgCanvas.width !== cw) this.clearBgCanvas.width = cw;
+    if (this.clearBgCanvas.height !== ch) this.clearBgCanvas.height = ch;
     const octx = this.clearBgCanvas.getContext("2d");
     octx.clearRect(0, 0, cw, ch);
     this.onClearBg(octx, cssW, cssH);
@@ -695,6 +787,29 @@ class CremaWebGLRenderer {
     this.clearBgW = cw;
     this.clearBgH = ch;
     return this.clearBgTex;
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    const gl = this.gl;
+    try {
+      for (const p of this.pages) {
+        if (p && p.tex) gl.deleteTexture(p.tex);
+      }
+      if (this.dummyTex) gl.deleteTexture(this.dummyTex);
+      if (this.clearBgTex) gl.deleteTexture(this.clearBgTex);
+      for (const e of this.imgCache.values()) {
+        if (e && e.tex) gl.deleteTexture(e.tex);
+      }
+      this.imgCache.clear();
+      if (this.uberVbo) gl.deleteBuffer(this.uberVbo);
+      if (this.polyVbo) gl.deleteBuffer(this.polyVbo);
+      if (this.uberVao) gl.deleteVertexArray(this.uberVao);
+      if (this.polyVao) gl.deleteVertexArray(this.polyVao);
+      if (this.uberProg) gl.deleteProgram(this.uberProg);
+      if (this.polyProg) gl.deleteProgram(this.polyProg);
+    } catch (_) {}
   }
 
   ensureUberCap(needFloats) {
@@ -780,22 +895,30 @@ class CremaWebGLRenderer {
     batch.vertCount += 3;
   }
 
-  emitCircleStencilCmd(isPush, cx, cy, rx, ry, clipX0, clipY0, clipX1, clipY1) {
+  emitCircleStencilCmd(isPush, cx, cy, r, xf, clipX0, clipY0, clipX1, clipY1) {
     this.curUberBatch = null;
     this.curPolyBatch = null;
-    const segs = Math.max(16, Math.min(48, Math.ceil(Math.max(rx, ry) * 0.5) * 2));
+    const rxEst = Math.hypot(xf[0], xf[1]) * r;
+    const ryEst = Math.hypot(xf[2], xf[3]) * r;
+    const segs = Math.max(16, Math.min(48, Math.ceil(Math.max(rxEst, ryEst) * 0.5) * 2));
     const startVert = this.polyLen / 6;
     this.ensurePolyCap(this.polyLen + segs * 18);
     const p = this.polyBuf;
     let off = this.polyLen;
+    const scx = xf[0] * cx + xf[2] * cy + xf[4];
+    const scy = xf[1] * cx + xf[3] * cy + xf[5];
     const step = (Math.PI * 2) / segs;
-    let px = cx + rx, py = cy;
+    let lx = cx + r, ly = cy;
+    let px = xf[0] * lx + xf[2] * ly + xf[4];
+    let py = xf[1] * lx + xf[3] * ly + xf[5];
     for (let i = 1; i <= segs; i++) {
       const ang = i * step;
-      const nx = cx + Math.cos(ang) * rx;
-      const ny = cy + Math.sin(ang) * ry;
-      p[off + 0] = cx; p[off + 1] = cy; p[off + 2] = 0; p[off + 3] = 0; p[off + 4] = 0; p[off + 5] = 0;
-      p[off + 6] = px; p[off + 7] = py; p[off + 8] = 0; p[off + 9] = 0; p[off + 10] = 0; p[off + 11] = 0;
+      lx = cx + Math.cos(ang) * r;
+      ly = cy + Math.sin(ang) * r;
+      const nx = xf[0] * lx + xf[2] * ly + xf[4];
+      const ny = xf[1] * lx + xf[3] * ly + xf[5];
+      p[off + 0] = scx; p[off + 1] = scy; p[off + 2] = 0; p[off + 3] = 0; p[off + 4] = 0; p[off + 5] = 0;
+      p[off + 6] = px;  p[off + 7] = py;  p[off + 8] = 0; p[off + 9] = 0; p[off + 10] = 0; p[off + 11] = 0;
       p[off + 12] = nx; p[off + 13] = ny; p[off + 14] = 0; p[off + 15] = 0; p[off + 16] = 0; p[off + 17] = 0;
       off += 18;
       px = nx; py = ny;
@@ -809,14 +932,37 @@ class CremaWebGLRenderer {
     });
   }
 
+  emitQuadStencilCmd(isPush, x0, y0, x1, y1, x2, y2, x3, y3, clipX0, clipY0, clipX1, clipY1) {
+    this.curUberBatch = null;
+    this.curPolyBatch = null;
+    const startVert = this.polyLen / 6;
+    this.ensurePolyCap(this.polyLen + 36);
+    const p = this.polyBuf;
+    let off = this.polyLen;
+    // Quad corners: (x0,y0)=TL, (x1,y1)=TR, (x2,y2)=BL, (x3,y3)=BR -> tris (0,1,3) and (0,3,2)
+    p[off + 0] = x0; p[off + 1] = y0; p[off + 2] = 0; p[off + 3] = 0; p[off + 4] = 0; p[off + 5] = 0;
+    p[off + 6] = x1; p[off + 7] = y1; p[off + 8] = 0; p[off + 9] = 0; p[off + 10] = 0; p[off + 11] = 0;
+    p[off + 12] = x3; p[off + 13] = y3; p[off + 14] = 0; p[off + 15] = 0; p[off + 16] = 0; p[off + 17] = 0;
+    p[off + 18] = x0; p[off + 19] = y0; p[off + 20] = 0; p[off + 21] = 0; p[off + 22] = 0; p[off + 23] = 0;
+    p[off + 24] = x3; p[off + 25] = y3; p[off + 26] = 0; p[off + 27] = 0; p[off + 28] = 0; p[off + 29] = 0;
+    p[off + 30] = x2; p[off + 31] = y2; p[off + 32] = 0; p[off + 33] = 0; p[off + 34] = 0; p[off + 35] = 0;
+    this.polyLen = off + 36;
+    this.cmds.push({
+      kind: isPush ? 2 : 3,
+      startVert,
+      vertCount: 6,
+      cx0: clipX0, cy0: clipY0, cx1: clipX1, cy1: clipY1,
+    });
+  }
+
   emitPolygonFill(xs, ys, n, fr, fg, fb, fa, clipX0, clipY0, clipX1, clipY1) {
     if (n < 3) return;
     let area2 = 0;
     for (let i = 0, j = n - 1; i < n; j = i++) {
       area2 += xs[j] * ys[i] - xs[i] * ys[j];
     }
-    if (Math.abs(area2) < 1e-6) return;
-    const sign = area2 > 0 ? 1 : -1;
+    if (n === 3 && Math.abs(area2) < 1e-6) return;
+    const sign = area2 >= 0 ? 1 : -1;
     const batch = this.beginPolyBatch(clipX0, clipY0, clipX1, clipY1);
 
     // Fast convex check -> O(N) triangle fan
@@ -928,17 +1074,25 @@ class CremaWebGLRenderer {
     this.cmds.length = 0;
     this.curUberBatch = null;
     this.curPolyBatch = null;
+    this.pageUsedThisFrame[0] = false;
+    this.pageUsedThisFrame[1] = false;
+    this.frameCleared = false;
+    this.framePxW = pxW;
+    this.framePxH = pxH;
+    this.frameCssW = cssW;
+    this.frameCssH = cssH;
+    this.frameDpr = dpr;
+    this.frameHasStencil = false;
+    this.frameStencilDepth = 0;
 
     // 2D affine transform stack: [a, b, c, d, tx, ty]
     // Screen point: x' = a*x + c*y + tx, y' = b*x + d*y + ty
     const xfStack = [[1, 0, 0, 1, 0, 0]];
     let xf = xfStack[0];
-    // Clip stack: [x0, y0, x1, y1, isCircle, cx, cy, rx, ry]
-    // Note: WebGL2 always clears & repaints the full swapchain cleanly (ignores partial imeClip).
+    // Clip stack entry: { x0, y0, x1, y1, stencilKind: 0=none|1=circle|2=quad, ... }
     void imeClip;
-    const clipStack = [[0, 0, cssW, cssH, false, 0, 0, 0, 0]];
+    const clipStack = [{ x0: 0, y0: 0, x1: cssW, y1: cssH, stencilKind: 0 }];
     let clip = clipStack[0];
-    let hasStencilClips = false;
 
     const uR = (c) => (((c >>> 24) & 255) / 255);
     const uG = (c) => (((c >>> 16) & 255) / 255);
@@ -951,6 +1105,7 @@ class CremaWebGLRenderer {
       const aux = i32[w * 2 + 1];
       switch (op) {
         case 1: { // OP_CLEAR_BG (3 words)
+          if (w + 3 > wordCount) { w = wordCount; break; }
           const topU = (i32[(w + 1) * 2] >>> 0) || 0xf8fafcff;
           const midU = (i32[(w + 1) * 2 + 1] >>> 0) || topU;
           const botU = (i32[(w + 2) * 2] >>> 0) || midU;
@@ -960,7 +1115,7 @@ class CremaWebGLRenderer {
             uR(midU), uG(midU), uB(midU), uA(midU),
             uR(botU), uG(botU), uB(botU), uA(botU),
             0, 0, 0, 1.0,
-            clip[0], clip[1], clip[2], clip[3],
+            clip.x0, clip.y0, clip.x1, clip.y1,
             0, 0, 0, 0, null
           );
           if (this.onClearBg) {
@@ -971,7 +1126,7 @@ class CremaWebGLRenderer {
               1, 1, 1, 1,
               0, 0, 0, 0,
               0, 0, 0, 6.0,
-              clip[0], clip[1], clip[2], clip[3],
+              clip.x0, clip.y0, clip.x1, clip.y1,
               0, 0, 0, 0, bgTex
             );
           }
@@ -979,6 +1134,7 @@ class CremaWebGLRenderer {
           break;
         }
         case 2: { // OP_RECT (11 words)
+          if (w + 11 > wordCount) { w = wordCount; break; }
           const x = f64[w + 1], y = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4], rad = f64[w + 5];
           const fillTop = i32[(w + 6) * 2] >>> 0, fillBot = i32[(w + 6) * 2 + 1] >>> 0;
           const bdCol = i32[(w + 7) * 2] >>> 0, shCol = i32[(w + 7) * 2 + 1] >>> 0;
@@ -999,7 +1155,7 @@ class CremaWebGLRenderer {
                 uR(shCol), uG(shCol), uB(shCol), uA(shCol),
                 0, 0, 0, 0, 0, 0, 0, 0,
                 sRad, 0, shBlur * scaleEst, 7.0,
-                clip[0], clip[1], clip[2], clip[3],
+                clip.x0, clip.y0, clip.x1, clip.y1,
                 0, 0, 0, 0, null
               );
             }
@@ -1012,7 +1168,7 @@ class CremaWebGLRenderer {
                 f2 ? uR(f2) : 0, f2 ? uG(f2) : 0, f2 ? uB(f2) : 0, f2 ? uA(f2) : 0,
                 bdCol ? uR(bdCol) : 0, bdCol ? uG(bdCol) : 0, bdCol ? uB(bdCol) : 0, bdCol ? uA(bdCol) : 0,
                 sRad, sLw, 0, 0.0,
-                clip[0], clip[1], clip[2], clip[3],
+                clip.x0, clip.y0, clip.x1, clip.y1,
                 0, 0, 0, 0, null
               );
             }
@@ -1021,11 +1177,13 @@ class CremaWebGLRenderer {
           break;
         }
         case 3: { // OP_PROGRESS_BAR (10 words)
+          if (w + 10 > wordCount) { w = wordCount; break; }
           const x = f64[w + 1], y = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4], rad = f64[w + 5];
           const ratio = f64[w + 6], trail = f64[w + 7];
           const cStart = i32[(w + 8) * 2] >>> 0, cEnd = (i32[(w + 8) * 2 + 1] >>> 0) || cStart;
           const cTrail = i32[(w + 9) * 2] >>> 0, cTrack = i32[(w + 9) * 2 + 1] >>> 0;
           if (rw > 0 && rh > 0) {
+            const sRad = rad * Math.hypot(xf[0], xf[1]);
             const emitBar = (bw, col0, col1) => {
               const ox = xf[0] * x + xf[2] * y + xf[4];
               const oy = xf[1] * x + xf[3] * y + xf[5];
@@ -1036,8 +1194,8 @@ class CremaWebGLRenderer {
                 uR(col0), uG(col0), uB(col0), uA(col0),
                 uR(col1), uG(col1), uB(col1), uA(col1),
                 0, 0, 0, 0,
-                rad, 0, 0, 0.0,
-                clip[0], clip[1], clip[2], clip[3],
+                sRad, 0, 0, 0.0,
+                clip.x0, clip.y0, clip.x1, clip.y1,
                 1.0, 0, 0, 0, null
               );
             };
@@ -1049,6 +1207,7 @@ class CremaWebGLRenderer {
           break;
         }
         case 4: { // OP_ELLIPSE (7 words)
+          if (w + 7 > wordCount) { w = wordCount; break; }
           const cx = f64[w + 1], cy = f64[w + 2], rx = f64[w + 3], ry = f64[w + 4];
           const fillCol = i32[(w + 5) * 2] >>> 0, strokeCol = i32[(w + 5) * 2 + 1] >>> 0;
           const lw = f64[w + 6];
@@ -1066,7 +1225,7 @@ class CremaWebGLRenderer {
               0, 0, 0, 0,
               strokeCol ? uR(strokeCol) : 0, strokeCol ? uG(strokeCol) : 0, strokeCol ? uB(strokeCol) : 0, strokeCol ? uA(strokeCol) : 0,
               0, lw * scaleEst, 0, 2.0,
-              clip[0], clip[1], clip[2], clip[3],
+              clip.x0, clip.y0, clip.x1, clip.y1,
               0, 0, 0, 0, null
             );
           }
@@ -1074,6 +1233,7 @@ class CremaWebGLRenderer {
           break;
         }
         case 5: { // OP_LINE (7 words)
+          if (w + 7 > wordCount) { w = wordCount; break; }
           const x1 = f64[w + 1], y1 = f64[w + 2], x2 = f64[w + 3], y2 = f64[w + 4], lw = f64[w + 5];
           const col = i32[(w + 6) * 2] >>> 0;
           if (col !== 0 && lw > 0) {
@@ -1089,26 +1249,42 @@ class CremaWebGLRenderer {
             const dirX = segLen > 1e-5 ? dx / segLen : 1;
             const dirY = segLen > 1e-5 ? dy / segLen : 0;
             const normX = -dirY, normY = dirX;
-            const totalLen = segLen + slw;
-            const ox = sx1 - dirX * hw - normX * hw;
-            const oy = sy1 - dirY * hw - normY * hw;
-            this.pushUber(
-              ox, oy,
-              dirX * totalLen, dirY * totalLen,
-              normX * slw, normY * slw,
-              totalLen, slw,
-              uR(col), uG(col), uB(col), uA(col),
-              0, 0, 0, 0, 0, 0, 0, 0,
-              segLen, slw, (aux & 1) ? 1.0 : 0.0, 3.0,
-              clip[0], clip[1], clip[2], clip[3],
-              0, 0, 0, 0, null
-            );
+            const cr = uR(col), cg = uG(col), cb = uB(col), ca = uA(col);
+            const emitSeg = (d0, d1) => {
+              const sLen = Math.max(0, d1 - d0);
+              const ax = sx1 + dirX * d0, ay = sy1 + dirY * d0;
+              const totalLen = sLen + slw;
+              const ox = ax - dirX * hw - normX * hw;
+              const oy = ay - dirY * hw - normY * hw;
+              this.pushUber(
+                ox, oy,
+                dirX * totalLen, dirY * totalLen,
+                normX * slw, normY * slw,
+                totalLen, slw,
+                cr, cg, cb, ca,
+                0, 0, 0, 0, 0, 0, 0, 0,
+                sLen, slw, 0.0, 3.0,
+                clip.x0, clip.y0, clip.x1, clip.y1,
+                0, 0, 0, 0, null
+              );
+            };
+            if ((aux & 1) !== 0 && segLen > 0.1) {
+              // Emit individual 5px/5px rounded-cap dashes matching Canvas2D setLineDash([5,5]) + lineCap="round"
+              const dashStep = 10 * scaleEst;
+              const dashOn = 5 * scaleEst;
+              for (let d = 0; d < segLen; d += dashStep) {
+                emitSeg(d, Math.min(segLen, d + dashOn));
+              }
+            } else {
+              emitSeg(0, segLen);
+            }
           }
           w += 7;
           break;
         }
         case 6: { // OP_POLYGON (3 + 2*N words)
           const nPts = aux;
+          if (nPts < 0 || w + 3 > wordCount || nPts > ((wordCount - w - 3) >>> 1)) { w = wordCount; break; }
           const fillCol = i32[(w + 1) * 2] >>> 0, strokeCol = i32[(w + 1) * 2 + 1] >>> 0;
           const lw = f64[w + 2];
           if (nPts >= 2 && (fillCol !== 0 || (strokeCol !== 0 && lw > 0))) {
@@ -1124,11 +1300,11 @@ class CremaWebGLRenderer {
               ys[i] = xf[1] * px + xf[3] * py + xf[5];
             }
             if (fillCol !== 0 && nPts >= 3) {
-              this.emitPolygonFill(xs, ys, nPts, uR(fillCol), uG(fillCol), uB(fillCol), uA(fillCol), clip[0], clip[1], clip[2], clip[3]);
+              this.emitPolygonFill(xs, ys, nPts, uR(fillCol), uG(fillCol), uB(fillCol), uA(fillCol), clip.x0, clip.y0, clip.x1, clip.y1);
             }
             if (strokeCol !== 0 && lw > 0) {
               const slw = lw * Math.hypot(xf[0], xf[1]);
-              this.emitPolygonStroke(xs, ys, nPts, slw, uR(strokeCol), uG(strokeCol), uB(strokeCol), uA(strokeCol), clip[0], clip[1], clip[2], clip[3]);
+              this.emitPolygonStroke(xs, ys, nPts, slw, uR(strokeCol), uG(strokeCol), uB(strokeCol), uA(strokeCol), clip.x0, clip.y0, clip.x1, clip.y1);
             }
           }
           w += 3 + nPts * 2;
@@ -1136,6 +1312,7 @@ class CremaWebGLRenderer {
         }
         case 7: { // OP_RIBBON (3 + 3*N words)
           const nPts = aux;
+          if (nPts < 0 || w + 3 > wordCount || nPts > Math.floor((wordCount - w - 3) / 3)) { w = wordCount; break; }
           const rawCol = i32[(w + 1) * 2] >>> 0;
           const baseAlpha = f64[w + 2];
           if (nPts >= 2 && rawCol !== 0 && baseAlpha > 0.001) {
@@ -1167,7 +1344,7 @@ class CremaWebGLRenderer {
               rx[i] = xf[0] * prx + xf[2] * pry + xf[4];
               ry[i] = xf[1] * prx + xf[3] * pry + xf[5];
             }
-            const batch = this.beginPolyBatch(clip[0], clip[1], clip[2], clip[3]);
+            const batch = this.beginPolyBatch(clip.x0, clip.y0, clip.x1, clip.y1);
             const invNm1 = 1.0 / (nPts - 1);
             const alphaAt = (t) => {
               const k = t < 0.55 ? 0.06 + (0.55 - 0.06) * (t / 0.55) : 0.55 + (1.0 - 0.55) * ((t - 0.55) / 0.45);
@@ -1184,6 +1361,7 @@ class CremaWebGLRenderer {
           break;
         }
         case 8: { // OP_TEXT (5 words)
+          if (w + 5 > wordCount) { w = wordCount; break; }
           const x = f64[w + 1], y = f64[w + 2], sz = f64[w + 3];
           const txt = getStr(aux);
           const styleBits = i32[(w + 4) * 2], col = i32[(w + 4) * 2 + 1] >>> 0;
@@ -1191,35 +1369,13 @@ class CremaWebGLRenderer {
             const famCode = (styleBits >>> 16) & 255;
             const alignCode = (styleBits >>> 8) & 255;
             const weight = Math.max(100, Math.min(900, (styleBits & 255) * 100));
-            const cr = uR(col), cg = uG(col), cb = uB(col), ca = uA(col);
-            const e = this.getAtlasEntry(txt, famCode, weight, sz, cr, cg, cb, dpr);
-            if (e) {
-              const drawX = alignCode === 1 ? x - e.adv * 0.5 : (alignCode === 2 ? x - e.adv : x);
-              const gx = drawX - e.padX;
-              const gy = y - e.ascent;
-              const ox = xf[0] * gx + xf[2] * gy + xf[4];
-              const oy = xf[1] * gx + xf[3] * gy + xf[5];
-              const ux = xf[0] * e.logicalW, uy = xf[1] * e.logicalW;
-              const vx = xf[2] * e.logicalH, vy = xf[3] * e.logicalH;
-              const isAxisAligned = xf[1] === 0 && xf[2] === 0 && xf[0] === 1 && xf[3] === 1;
-              const invDpr = 1.0 / dpr;
-              const sx = isAxisAligned ? Math.round(ox * dpr) * invDpr : ox;
-              const sy = isAxisAligned ? Math.round(oy * dpr) * invDpr : oy;
-              this.pushUber(
-                sx, sy, ux, uy, vx, vy, Math.hypot(ux, uy), Math.hypot(vx, vy),
-                e.u0, e.v0, e.u1, e.v1,
-                e.tinted ? cr : 1.0, e.tinted ? cg : 1.0, e.tinted ? cb : 1.0, ca,
-                0, 0, 0, 0,
-                0, 0, e.tinted ? 1.0 : 0.0, e.page === 0 ? 4.0 : 5.0,
-                clip[0], clip[1], clip[2], clip[3],
-                0, 0, 0, 0, null
-              );
-            }
+            this.emitTextRun(txt, x, y, famCode, weight, sz, alignCode, uR(col), uG(col), uB(col), uA(col), dpr, xf, clip.x0, clip.y0, clip.x1, clip.y1);
           }
           w += 5;
           break;
         }
         case 9: { // OP_IMAGE (7 words)
+          if (w + 7 > wordCount) { w = wordCount; break; }
           const key = getStr(aux);
           const x = f64[w + 1], y = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4], rad = f64[w + 5], al = f64[w + 6];
           if (rw > 0 && rh > 0 && al > 0.001) {
@@ -1228,6 +1384,7 @@ class CremaWebGLRenderer {
             const ux = xf[0] * rw, uy = xf[1] * rw;
             const vx = xf[2] * rh, vy = xf[3] * rh;
             const lW = Math.hypot(ux, uy), lH = Math.hypot(vx, vy);
+            const sRad = rad * Math.hypot(xf[0], xf[1]);
             const ie = this.getImageEntry(key);
             if (ie && ie.loaded && ie.tex) {
               this.pushUber(
@@ -1235,8 +1392,8 @@ class CremaWebGLRenderer {
                 0, 0, 1, 1,
                 1, 1, 1, al,
                 0, 0, 0, 0,
-                rad, 0, 0, 6.0,
-                clip[0], clip[1], clip[2], clip[3],
+                sRad, 0, 0, 6.0,
+                clip.x0, clip.y0, clip.x1, clip.y1,
                 0, 0, 0, 0, ie.tex
               );
             } else {
@@ -1245,8 +1402,8 @@ class CremaWebGLRenderer {
                 0.5, 0.5, 0.5, 0.14 * al,
                 0.5, 0.5, 0.5, 0.14 * al,
                 0, 0, 0, 0,
-                rad, 0, 0, 0.0,
-                clip[0], clip[1], clip[2], clip[3],
+                sRad, 0, 0, 0.0,
+                clip.x0, clip.y0, clip.x1, clip.y1,
                 0, 0, 0, 0, null
               );
             }
@@ -1255,6 +1412,7 @@ class CremaWebGLRenderer {
           break;
         }
         case 10: { // OP_PUSH_CLIP (5 words)
+          if (w + 5 > wordCount) { w = wordCount; break; }
           const rx = f64[w + 1], ry = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4];
           const x0 = xf[0] * rx + xf[2] * ry + xf[4];
           const y0 = xf[1] * rx + xf[3] * ry + xf[5];
@@ -1264,11 +1422,23 @@ class CremaWebGLRenderer {
           const y2 = xf[1] * rx + xf[3] * (ry + rh) + xf[5];
           const x3 = xf[0] * (rx + rw) + xf[2] * (ry + rh) + xf[4];
           const y3 = xf[1] * (rx + rw) + xf[3] * (ry + rh) + xf[5];
-          const nx0 = Math.max(clip[0], Math.min(x0, x1, x2, x3));
-          const ny0 = Math.max(clip[1], Math.min(y0, y1, y2, y3));
-          const nx1 = Math.min(clip[2], Math.max(x0, x1, x2, x3));
-          const ny1 = Math.min(clip[3], Math.max(y0, y1, y2, y3));
-          clip = [nx0, ny0, Math.max(nx0, nx1), Math.max(ny0, ny1), false, 0, 0, 0, 0];
+          const nx0 = Math.max(clip.x0, Math.min(x0, x1, x2, x3));
+          const ny0 = Math.max(clip.y0, Math.min(y0, y1, y2, y3));
+          const nx1 = Math.min(clip.x1, Math.max(x0, x1, x2, x3));
+          const ny1 = Math.min(clip.y1, Math.max(y0, y1, y2, y3));
+          const isAxisAligned =
+            (Math.abs(xf[1]) < 1e-6 && Math.abs(xf[2]) < 1e-6) ||
+            (Math.abs(xf[0]) < 1e-6 && Math.abs(xf[3]) < 1e-6);
+          if (isAxisAligned) {
+            clip = { x0: nx0, y0: ny0, x1: Math.max(nx0, nx1), y1: Math.max(ny0, ny1), stencilKind: 0 };
+          } else {
+            this.frameHasStencil = true;
+            this.emitQuadStencilCmd(true, x0, y0, x1, y1, x2, y2, x3, y3, clip.x0, clip.y0, clip.x1, clip.y1);
+            clip = {
+              x0: nx0, y0: ny0, x1: Math.max(nx0, nx1), y1: Math.max(ny0, ny1),
+              stencilKind: 2, qx0: x0, qy0: y0, qx1: x1, qy1: y1, qx2: x2, qy2: y2, qx3: x3, qy3: y3,
+            };
+          }
           clipStack.push(clip);
           w += 5;
           break;
@@ -1277,14 +1447,17 @@ class CremaWebGLRenderer {
           if (clipStack.length > 1) {
             const popped = clipStack.pop();
             clip = clipStack[clipStack.length - 1];
-            if (popped[4]) {
-              this.emitCircleStencilCmd(false, popped[5], popped[6], popped[7], popped[8], clip[0], clip[1], clip[2], clip[3]);
+            if (popped.stencilKind === 1) {
+              this.emitCircleStencilCmd(false, popped.cx, popped.cy, popped.r, popped.xf, clip.x0, clip.y0, clip.x1, clip.y1);
+            } else if (popped.stencilKind === 2) {
+              this.emitQuadStencilCmd(false, popped.qx0, popped.qy0, popped.qx1, popped.qy1, popped.qx2, popped.qy2, popped.qx3, popped.qy3, clip.x0, clip.y0, clip.x1, clip.y1);
             }
           }
           w += 1;
           break;
         }
         case 12: { // OP_PUSH_TRANSFORM (6 words)
+          if (w + 6 > wordCount) { w = wordCount; break; }
           const tx = f64[w + 1], ty = f64[w + 2], sx = f64[w + 3], sy = f64[w + 4], rotDeg = f64[w + 5];
           let ma = sx, mb = 0, mc = 0, md = sy;
           if (rotDeg !== 0) {
@@ -1314,6 +1487,7 @@ class CremaWebGLRenderer {
           break;
         }
         case 14: { // OP_IME_INPUT (10 words)
+          if (w + 10 > wordCount) { w = wordCount; break; }
           const id = getStr(aux);
           const val = getStr(i32[(w + 1) * 2]);
           const ph = getStr(i32[(w + 1) * 2 + 1]);
@@ -1331,10 +1505,10 @@ class CremaWebGLRenderer {
           const ix = bx + padX;
           const iw = Math.max(4, bw - padX * 2);
           const ty = by + bh * 0.5 + sz * 0.36;
-          const icx0 = Math.max(clip[0], ix - 1);
-          const icy0 = Math.max(clip[1], by + 2);
-          const icx1 = Math.min(clip[2], ix + iw + 1);
-          const icy1 = Math.min(clip[3], by + bh - 2);
+          const icx0 = Math.max(clip.x0, ix - 1);
+          const icy0 = Math.max(clip.y0, by + 2);
+          const icx1 = Math.min(clip.x1, ix + iw + 1);
+          const icy1 = Math.min(clip.y1, by + bh - 2);
 
           if (st.selEnd > st.selStart && st.liveVal.length > 0) {
             const selStartW = st.selStart > 0 ? this.measureTextWidth(st.liveVal.slice(0, st.selStart), fontStr) : 0;
@@ -1355,21 +1529,8 @@ class CremaWebGLRenderer {
           const displayStr = st.liveVal.length === 0 ? ph : st.liveVal;
           const drawCol = st.liveVal.length === 0 ? phCol : textCol;
           if (displayStr && drawCol !== 0) {
-            const cr = uR(drawCol), cg = uG(drawCol), cb = uB(drawCol), ca = uA(drawCol);
-            const e = this.getAtlasEntry(displayStr, famCode, weight, sz, cr, cg, cb, dpr);
-            if (e) {
-              const gx = (st.liveVal.length === 0 ? ix : ix - st.scrollX) - e.padX;
-              const gy = ty - e.ascent;
-              const invDpr = 1.0 / dpr;
-              this.pushUber(
-                Math.round(gx * dpr) * invDpr, Math.round(gy * dpr) * invDpr,
-                e.logicalW, 0, 0, e.logicalH, e.logicalW, e.logicalH,
-                e.u0, e.v0, e.u1, e.v1,
-                e.tinted ? cr : 1.0, e.tinted ? cg : 1.0, e.tinted ? cb : 1.0, ca,
-                0, 0, 0, 0, 0, 0, e.tinted ? 1.0 : 0.0, e.page === 0 ? 4.0 : 5.0,
-                icx0, icy0, icx1, icy1, 0, 0, 0, 0, null
-              );
-            }
+            const textX = st.liveVal.length === 0 ? ix : ix - st.scrollX;
+            this.emitTextRun(displayStr, textX, ty, famCode, weight, sz, 0, uR(drawCol), uG(drawCol), uB(drawCol), uA(drawCol), dpr, [1, 0, 0, 1, 0, 0], icx0, icy0, icx1, icy1);
           }
 
           if (st.blinkOn && caretCol !== 0 && st.selStart === st.selEnd) {
@@ -1395,14 +1556,12 @@ class CremaWebGLRenderer {
           break;
         }
         case 16: { // OP_PUSH_CIRCLE_CLIP (4 words)
+          if (w + 4 > wordCount) { w = wordCount; break; }
           const cx = f64[w + 1], cy = f64[w + 2], r = Math.max(0, f64[w + 3]);
-          const scx = xf[0] * cx + xf[2] * cy + xf[4];
-          const scy = xf[1] * cx + xf[3] * cy + xf[5];
-          const srx = Math.hypot(xf[0], xf[1]) * r;
-          const sry = Math.hypot(xf[2], xf[3]) * r;
-          hasStencilClips = true;
-          this.emitCircleStencilCmd(true, scx, scy, srx, sry, clip[0], clip[1], clip[2], clip[3]);
-          clip = [clip[0], clip[1], clip[2], clip[3], true, scx, scy, srx, sry];
+          const xfCopy = [xf[0], xf[1], xf[2], xf[3], xf[4], xf[5]];
+          this.frameHasStencil = true;
+          this.emitCircleStencilCmd(true, cx, cy, r, xfCopy, clip.x0, clip.y0, clip.x1, clip.y1);
+          clip = { x0: clip.x0, y0: clip.y0, x1: clip.x1, y1: clip.y1, stencilKind: 1, cx, cy, r, xf: xfCopy };
           clipStack.push(clip);
           w += 4;
           break;
@@ -1413,13 +1572,32 @@ class CremaWebGLRenderer {
       }
     }
 
-    // Flush batched GPU commands
+    this.flushPending();
+    if (this.frameStencilDepth > 0) {
+      gl.disable(gl.STENCIL_TEST);
+      this.frameStencilDepth = 0;
+    }
+    return { seenImeId, frameIme };
+  }
+
+  flushPending() {
+    const gl = this.gl;
+    const pxW = this.framePxW, pxH = this.framePxH;
+    const cssW = this.frameCssW, cssH = this.frameCssH;
+    const dpr = this.frameDpr;
+
     gl.viewport(0, 0, pxW, pxH);
-    gl.disable(gl.SCISSOR_TEST);
-    gl.disable(gl.STENCIL_TEST);
-    gl.stencilMask(0xff);
-    gl.clearColor(0, 0, 0, 1);
-    gl.clear(hasStencilClips ? (gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT) : gl.COLOR_BUFFER_BIT);
+    if (!this.frameCleared) {
+      gl.disable(gl.SCISSOR_TEST);
+      gl.disable(gl.STENCIL_TEST);
+      gl.stencilMask(0xff);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+      this.frameCleared = true;
+      this.frameStencilDepth = 0;
+    }
+
+    if (this.cmds.length === 0) return;
 
     if (this.uberLen > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.uberVbo);
@@ -1442,7 +1620,13 @@ class CremaWebGLRenderer {
     let activeProg = -1;
     let boundImg = null;
     let scissorOn = false;
-    let stencilDepth = 0;
+    let stencilDepth = this.frameStencilDepth;
+    if (stencilDepth > 0) {
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilMask(0x00);
+      gl.stencilFunc(gl.EQUAL, stencilDepth, 0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    }
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.pages[0].tex);
@@ -1501,7 +1685,6 @@ class CremaWebGLRenderer {
         }
         gl.drawArrays(gl.TRIANGLES, cmd.startVert, cmd.vertCount);
       } else if (cmd.kind === 2 || cmd.kind === 3) {
-        // Stencil circle clip push (2) / pop (3)
         applyScissor(cmd.cx0, cmd.cy0, cmd.cx1, cmd.cy1);
         if (activeProg !== 1) {
           gl.useProgram(this.polyProg);
@@ -1517,7 +1700,7 @@ class CremaWebGLRenderer {
           gl.stencilFunc(gl.EQUAL, stencilDepth, 0xff);
           gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
           gl.drawArrays(gl.TRIANGLES, cmd.startVert, cmd.vertCount);
-          stencilDepth++;
+          stencilDepth = Math.min(255, stencilDepth + 1);
         } else {
           gl.stencilFunc(gl.EQUAL, stencilDepth, 0xff);
           gl.stencilOp(gl.KEEP, gl.KEEP, gl.DECR);
@@ -1535,15 +1718,44 @@ class CremaWebGLRenderer {
       }
     }
     if (scissorOn) gl.disable(gl.SCISSOR_TEST);
-    if (stencilDepth > 0) gl.disable(gl.STENCIL_TEST);
-
-    return { seenImeId, frameIme };
+    this.frameStencilDepth = stencilDepth;
+    this.uberLen = 0;
+    this.polyLen = 0;
+    this.cmds.length = 0;
+    this.curUberBatch = null;
+    this.curPolyBatch = null;
+    this.pageUsedThisFrame[0] = false;
+    this.pageUsedThisFrame[1] = false;
   }
 }
 
 // ============================================================================
 // Main Crema Web Mount Entrypoint (`mountCremaApp`)
 // ============================================================================
+
+let activeCremaInstance = null;
+
+function probeWebGL2Shaders() {
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return true;
+  try {
+    const probe = document.createElement("canvas");
+    probe.width = 1;
+    probe.height = 1;
+    const pgl = probe.getContext("webgl2", { alpha: false, depth: false, stencil: true });
+    if (!pgl || typeof pgl.createProgram !== "function" || typeof pgl.drawArraysInstanced !== "function") {
+      return false;
+    }
+    const p1 = compileWebGLProgram(pgl, UBER_VS, UBER_FS);
+    const p2 = compileWebGLProgram(pgl, POLY_VS, POLY_FS);
+    pgl.deleteProgram(p1);
+    pgl.deleteProgram(p2);
+    const lose = pgl.getExtension("WEBGL_lose_context");
+    if (lose) lose.loseContext();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 export async function mountCremaApp(options = {}) {
   const canvas = options.canvas || document.getElementById("crema-canvas");
@@ -1558,30 +1770,45 @@ export async function mountCremaApp(options = {}) {
   const fitVisualViewport = options.fitVisualViewport !== false;
   const captureWheel = options.captureWheel !== false;
   const onClearBg = typeof options.onClearBg === "function" ? options.onClearBg : null;
+  const cacheClearBg = options.cacheClearBg === true;
   const fonts = {
     sans: options.fonts?.sans || DEFAULT_FONTS.sans,
     serif: options.fonts?.serif || DEFAULT_FONTS.serif,
     mono: options.fonts?.mono || DEFAULT_FONTS.mono,
   };
 
-  // Prefer instanced WebGL2 GPU renderer; cleanly fall back to optimized Canvas2D (e.g. headless Node tests)
+  let destroyed = false;
+  let glContextLost = false;
+  const glAttrs = {
+    alpha: false,
+    antialias: true,
+    depth: false,
+    stencil: true,
+    preserveDrawingBuffer: !!options.preserveDrawingBuffer,
+    powerPreference: options.powerPreference || "high-performance",
+  };
+
+  // Probe WebGL2 shader support on an offscreen 1x1 canvas first so `canvas` is never tainted if WebGL2 fails
   let glRenderer = null;
   let ctx = null;
-  if (options.renderer !== "2d" && typeof canvas.getContext === "function") {
+  const createGlRenderer = () => {
+    const gl = canvas.getContext("webgl2", glAttrs);
+    if (!gl || typeof gl.createProgram !== "function" || typeof gl.drawArraysInstanced !== "function") {
+      return null;
+    }
+    return new CremaWebGLRenderer(
+      gl,
+      canvas,
+      fonts,
+      assetsPrefix,
+      onClearBg,
+      () => { if (!destroyed && lastDrawSnap) repaintCachedFrame(false); },
+      cacheClearBg
+    );
+  };
+  if (options.renderer !== "2d" && typeof canvas.getContext === "function" && probeWebGL2Shaders()) {
     try {
-      const gl = canvas.getContext("webgl2", {
-        alpha: false,
-        antialias: true,
-        depth: false,
-        stencil: true,
-        preserveDrawingBuffer: !!options.preserveDrawingBuffer,
-        powerPreference: options.powerPreference || "high-performance",
-      });
-      if (gl && typeof gl.createProgram === "function" && typeof gl.drawArraysInstanced === "function") {
-        glRenderer = new CremaWebGLRenderer(gl, canvas, fonts, assetsPrefix, onClearBg, () => {
-          if (lastDrawSnap) repaintCachedFrame(false);
-        });
-      }
+      glRenderer = createGlRenderer();
     } catch (_) {
       glRenderer = null;
     }
@@ -1611,7 +1838,7 @@ export async function mountCremaApp(options = {}) {
   let ribLx = null, ribLy = null, ribRx = null, ribRy = null;
 
   function resolveFontStr(famCode, weight, sz) {
-    const key = ((famCode & 7) << 21) | ((weight & 1023) << 11) | (Math.round(sz * 10) & 2047);
+    const key = (famCode & 7) + weight * 8 + Math.round(sz * 10) * 8192;
     let s = fontCache.get(key);
     if (s === undefined) {
       const fam = famCode === 1 ? fonts.serif : famCode === 2 ? fonts.mono : fonts.sans;
@@ -1643,10 +1870,40 @@ export async function mountCremaApp(options = {}) {
     layoutH = Math.max(220, Math.min(cssH, Math.round(vv.height)));
     if (window.scrollY !== 0) window.scrollTo(0, 0);
   }
-  window.addEventListener("resize", syncCanvasSize);
+  const cleanupFns = [];
+  const on = (target, type, fn, opts) => {
+    if (!target || typeof target.addEventListener !== "function") return;
+    target.addEventListener(type, fn, opts);
+    cleanupFns.push(() => {
+      if (typeof target.removeEventListener === "function") {
+        target.removeEventListener(type, fn, opts);
+      }
+    });
+  };
+  let rafId = 0;
+
+  if (glRenderer) {
+    on(canvas, "webglcontextlost", (e) => {
+      if (e && typeof e.preventDefault === "function") e.preventDefault();
+      glContextLost = true;
+    });
+    on(canvas, "webglcontextrestored", () => {
+      if (destroyed) return;
+      glContextLost = false;
+      try {
+        if (glRenderer) glRenderer.dispose();
+        glRenderer = createGlRenderer();
+        if (glRenderer && lastDrawSnap) repaintCachedFrame(false);
+      } catch (_) {
+        glRenderer = null;
+      }
+    });
+  }
+
+  on(window, "resize", syncCanvasSize);
   if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", syncVisualViewport);
-    window.visualViewport.addEventListener("scroll", syncVisualViewport);
+    on(window.visualViewport, "resize", syncVisualViewport);
+    on(window.visualViewport, "scroll", syncVisualViewport);
   }
   syncCanvasSize();
 
@@ -1847,6 +2104,7 @@ export async function mountCremaApp(options = {}) {
       const aux = i32[w * 2 + 1];
       switch (op) {
         case 1: { // OP_CLEAR_BG (3 words)
+          if (w + 3 > wordCount) { w = wordCount; break; }
           const c0 = i32[(w + 1) * 2] >>> 0;
           const c1 = i32[(w + 1) * 2 + 1] >>> 0;
           const c2 = i32[(w + 2) * 2] >>> 0;
@@ -1880,6 +2138,7 @@ export async function mountCremaApp(options = {}) {
           break;
         }
         case 2: { // OP_RECT (11 words)
+          if (w + 11 > wordCount) { w = wordCount; break; }
           const x = f64[w + 1], y = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4], rad = f64[w + 5];
           const fillTop = i32[(w + 6) * 2], fillBot = i32[(w + 6) * 2 + 1];
           const bdCol = i32[(w + 7) * 2], shCol = i32[(w + 7) * 2 + 1];
@@ -1934,6 +2193,7 @@ export async function mountCremaApp(options = {}) {
           break;
         }
         case 3: { // OP_PROGRESS_BAR (10 words)
+          if (w + 10 > wordCount) { w = wordCount; break; }
           const x = f64[w + 1], y = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4], rad = f64[w + 5];
           const ratio = f64[w + 6], trail = f64[w + 7];
           const cStart = i32[(w + 8) * 2], cEnd = i32[(w + 8) * 2 + 1];
@@ -1966,6 +2226,7 @@ export async function mountCremaApp(options = {}) {
           break;
         }
         case 4: { // OP_ELLIPSE (7 words)
+          if (w + 7 > wordCount) { w = wordCount; break; }
           const cx = f64[w + 1], cy = f64[w + 2], rx = f64[w + 3], ry = f64[w + 4];
           const fillCol = i32[(w + 5) * 2], strokeCol = i32[(w + 5) * 2 + 1];
           const lw = f64[w + 6];
@@ -1979,6 +2240,7 @@ export async function mountCremaApp(options = {}) {
           break;
         }
         case 5: { // OP_LINE (7 words)
+          if (w + 7 > wordCount) { w = wordCount; break; }
           const x1 = f64[w + 1], y1 = f64[w + 2], x2 = f64[w + 3], y2 = f64[w + 4], lw = f64[w + 5];
           const col = i32[(w + 6) * 2];
           if (col !== 0 && lw > 0 && (!hasClipBox || (Math.max(x1, x2) + lw >= cL && Math.min(x1, x2) - lw <= cR && Math.max(y1, y2) + lw >= cT && Math.min(y1, y2) - lw <= cB))) {
@@ -1995,6 +2257,7 @@ export async function mountCremaApp(options = {}) {
         }
         case 6: { // OP_POLYGON (3 + 2*N words)
           const nPts = aux;
+          if (nPts < 0 || w + 3 > wordCount || nPts > ((wordCount - w - 3) >>> 1)) { w = wordCount; break; }
           const fillCol = i32[(w + 1) * 2], strokeCol = i32[(w + 1) * 2 + 1];
           const lw = f64[w + 2];
           if (nPts >= 2 && !hasClipBox) {
@@ -2011,6 +2274,7 @@ export async function mountCremaApp(options = {}) {
         }
         case 7: { // OP_RIBBON (3 + 3*N words)
           const nPts = aux;
+          if (nPts < 0 || w + 3 > wordCount || nPts > Math.floor((wordCount - w - 3) / 3)) { w = wordCount; break; }
           const rawCol = i32[(w + 1) * 2] >>> 0;
           const baseAlpha = f64[w + 2];
           if (nPts >= 2 && rawCol !== 0 && !hasClipBox) {
@@ -2050,6 +2314,7 @@ export async function mountCremaApp(options = {}) {
           break;
         }
         case 8: { // OP_TEXT (5 words)
+          if (w + 5 > wordCount) { w = wordCount; break; }
           const x = f64[w + 1], y = f64[w + 2], sz = f64[w + 3];
           if (!hasClipBox || (y + sz >= cT && y - sz * 1.5 <= cB && x + sz * 40 >= cL && x - sz * 40 <= cR)) {
             const txt = getStr(aux);
@@ -2068,6 +2333,7 @@ export async function mountCremaApp(options = {}) {
           break;
         }
         case 9: { // OP_IMAGE (7 words)
+          if (w + 7 > wordCount) { w = wordCount; break; }
           const key = getStr(aux);
           const x = f64[w + 1], y = f64[w + 2], rw = f64[w + 3], rh = f64[w + 4], rad = f64[w + 5], al = f64[w + 6];
           if (!hasClipBox || (x + rw >= cL && x <= cR && y + rh >= cT && y <= cB)) {
@@ -2084,6 +2350,7 @@ export async function mountCremaApp(options = {}) {
           break;
         }
         case 10: { // OP_PUSH_CLIP (5 words)
+          if (w + 5 > wordCount) { w = wordCount; break; }
           ctx.save();
           ctx.beginPath(); ctx.rect(f64[w + 1], f64[w + 2], f64[w + 3], f64[w + 4]); ctx.clip();
           w += 5;
@@ -2091,6 +2358,7 @@ export async function mountCremaApp(options = {}) {
         }
         case 11: { ctx.restore(); resetTracked(); w += 1; break; }
         case 12: { // OP_PUSH_TRANSFORM (6 words)
+          if (w + 6 > wordCount) { w = wordCount; break; }
           ctx.save();
           ctx.translate(f64[w + 1], f64[w + 2]);
           if (f64[w + 5] !== 0) ctx.rotate((f64[w + 5] * Math.PI) / 180);
@@ -2100,6 +2368,7 @@ export async function mountCremaApp(options = {}) {
         }
         case 13: { ctx.restore(); resetTracked(); w += 1; break; }
         case 14: { // OP_IME_INPUT (10 words)
+          if (w + 10 > wordCount) { w = wordCount; break; }
           const id = getStr(aux);
           const val = getStr(i32[(w + 1) * 2]);
           const ph = getStr(i32[(w + 1) * 2 + 1]);
@@ -2160,6 +2429,7 @@ export async function mountCremaApp(options = {}) {
         }
         case 15: { frameIme = null; seenImeId = ""; w += 1; break; }
         case 16: { // OP_PUSH_CIRCLE_CLIP (4 words)
+          if (w + 4 > wordCount) { w = wordCount; break; }
           const cx = f64[w + 1], cy = f64[w + 2], r = Math.max(0, f64[w + 3]);
           ctx.save();
           ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
@@ -2178,7 +2448,9 @@ export async function mountCremaApp(options = {}) {
   }
 
   function renderDrawListArrays(i32, f64, wordCount, getStr, isCachedRepaint = false, imeClip = null) {
+    if (destroyed) return "";
     if (glRenderer) {
+      if (glContextLost) return "";
       const res = glRenderer.renderDrawList(
         i32, f64, wordCount, getStr, cssW, cssH, dpr,
         {
@@ -2190,26 +2462,28 @@ export async function mountCremaApp(options = {}) {
       syncImeBox(res.frameIme);
       return res.seenImeId;
     }
+    if (!ctx) return "";
     return renderDrawListCanvas2D(i32, f64, wordCount, getStr, isCachedRepaint, imeClip);
   }
 
   function executeBinaryDrawList(words, wordCount, strs, strCount) {
-    presentCount++;
+    if (destroyed || !words || !words.buffer) return;
+    const rawOff = words.byteOffset || 0;
+    const maxWords = Math.floor((words.byteLength || (words.buffer.byteLength - rawOff)) / 8);
     const wc = Number(wordCount) | 0;
     const scRaw = Number(strCount) | 0;
-    const rawBuf = words.buffer;
-    const rawOff = words.byteOffset || 0;
-    const i32View = new Int32Array(rawBuf, rawOff, wc * 2);
-    const f64View = new Float64Array(rawBuf, rawOff, wc);
+    if (wc < 0 || wc > maxWords) return;
 
+    const availStrs = strs ? (strs.length | 0) : 0;
     let activeStrs;
     let activeStrLen;
     if (scRaw < 0) {
       // Persistent delta string table protocol:
       // code = -scRaw - 1; reset = (code & 1); deltaCount = (code >>> 1)
-      const code = (-scRaw - 1) | 0;
+      const code = (-scRaw - 1) >>> 0;
       const reset = (code & 1) !== 0;
       const deltaCount = code >>> 1;
+      if (deltaCount > availStrs) return;
       if (reset) persistStrs.length = 0;
       for (let i = 0; i < deltaCount; i++) {
         persistStrs.push(readStr(strs[i]));
@@ -2217,11 +2491,19 @@ export async function mountCremaApp(options = {}) {
       activeStrs = persistStrs;
       activeStrLen = persistStrs.length;
     } else {
+      if (scRaw > availStrs) return;
+      // Switching to legacy full-table mode resets persistent table ownership (matching native host)
+      if (persistStrs.length > 0) persistStrs.length = 0;
       const strList = new Array(scRaw);
       for (let i = 0; i < scRaw; i++) strList[i] = readStr(strs[i]);
       activeStrs = strList;
       activeStrLen = scRaw;
     }
+
+    presentCount++;
+    const rawBuf = words.buffer;
+    const i32View = new Int32Array(rawBuf, rawOff, wc * 2);
+    const f64View = new Float64Array(rawBuf, rawOff, wc);
 
     const needBytes = wc * 8;
     if (snapWordBuf.byteLength < needBytes) {
@@ -2336,8 +2618,9 @@ export async function mountCremaApp(options = {}) {
 
   let dragging = false, dragMoved = false, startX = 0, startY = 0, lastX = 0, lastY = 0;
 
-  canvas.addEventListener("pointerdown", (e) => {
+  on(canvas, "pointerdown", (e) => {
     if (e.button > 0) return;
+    activeCremaInstance = api;
     const { x, y } = rectOffset(e);
     dragging = true;
     dragMoved = false;
@@ -2347,7 +2630,7 @@ export async function mountCremaApp(options = {}) {
     lastY = y;
   });
 
-  canvas.addEventListener("pointermove", (e) => {
+  on(canvas, "pointermove", (e) => {
     const { x, y } = rectOffset(e);
     if (dragging) {
       if (!dragMoved && Math.hypot(x - startX, y - startY) > 8) {
@@ -2367,7 +2650,7 @@ export async function mountCremaApp(options = {}) {
     if (wasmExports.crema_pointer_move) invokeWasm(() => wasmExports.crema_pointer_move(x, y));
   });
 
-  canvas.addEventListener("pointerup", (e) => {
+  on(canvas, "pointerup", (e) => {
     const wasTap = dragging && !dragMoved;
     dragging = false;
     dragMoved = false;
@@ -2384,17 +2667,19 @@ export async function mountCremaApp(options = {}) {
       }
     }
   });
-  window.addEventListener("pointerup", () => { dragging = false; dragMoved = false; });
-  window.addEventListener("pointercancel", () => { dragging = false; dragMoved = false; });
+  on(window, "pointerup", () => { dragging = false; dragMoved = false; });
+  on(window, "pointercancel", () => { dragging = false; dragMoved = false; });
 
-  canvas.addEventListener("wheel", (e) => {
+  on(canvas, "wheel", (e) => {
     if (!captureWheel) return;
     e.preventDefault();
     const { x, y } = rectOffset(e);
     if (wasmExports.crema_scroll_wheel) invokeWasm(() => wasmExports.crema_scroll_wheel(x, y, e.deltaY));
   }, { passive: false });
 
-  window.addEventListener("keydown", (e) => {
+  on(window, "keydown", (e) => {
+    if (destroyed) return;
+    if (activeCremaInstance && activeCremaInstance !== api) return;
     if (imeInput && document.activeElement === imeInput) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (wasmExports.crema_key_down) invokeWasm(() => wasmExports.crema_key_down(writeStr(e.key)));
@@ -2416,23 +2701,24 @@ export async function mountCremaApp(options = {}) {
         repaintCachedFrame(true);
       }
     };
-    imeInput.addEventListener("input", syncText);
-    imeInput.addEventListener("compositionstart", () => {
+    on(imeInput, "input", syncText);
+    on(imeInput, "compositionstart", () => {
       isComposing = true;
       pendingFocusClick = null;
     });
-    imeInput.addEventListener("compositionupdate", syncText);
-    imeInput.addEventListener("compositionend", () => {
+    on(imeInput, "compositionupdate", syncText);
+    on(imeInput, "compositionend", () => {
       isComposing = false;
       syncText();
     });
-    imeInput.addEventListener("keyup", syncSelectionOnly);
+    on(imeInput, "keyup", syncSelectionOnly);
     let imeDownX = 0, imeDownY = 0;
-    imeInput.addEventListener("pointerdown", (ev) => {
+    on(imeInput, "pointerdown", (ev) => {
+      activeCremaInstance = api;
       imeDownX = ev.clientX;
       imeDownY = ev.clientY;
     });
-    imeInput.addEventListener("mouseup", (ev) => {
+    on(imeInput, "mouseup", (ev) => {
       if (
         !isComposing &&
         activeImeId &&
@@ -2456,9 +2742,9 @@ export async function mountCremaApp(options = {}) {
       }
       syncSelectionOnly();
     });
-    imeInput.addEventListener("touchend", syncSelectionOnly);
-    document.addEventListener("selectionchange", syncSelectionOnly);
-    imeInput.addEventListener("keydown", (ev) => {
+    on(imeInput, "touchend", syncSelectionOnly);
+    on(document, "selectionchange", syncSelectionOnly);
+    on(imeInput, "keydown", (ev) => {
       const composing = isComposing || ev.isComposing || ev.keyCode === 229;
       if (
         !composing &&
@@ -2483,7 +2769,7 @@ export async function mountCremaApp(options = {}) {
         imeInput.blur();
       }
     });
-    imeInput.addEventListener("blur", () => {
+    on(imeInput, "blur", () => {
       activeImeId = "";
       isComposing = false;
       lastDispatchedImeVal = "";
@@ -2500,6 +2786,7 @@ export async function mountCremaApp(options = {}) {
 
   let lastTs = performance.now();
   const loop = (ts) => {
+    if (destroyed) return;
     const dt = Math.min(200, Math.max(1, ts - lastTs));
     lastTs = ts;
     if (!document.hidden && wasmExports.crema_step_frame) {
@@ -2513,23 +2800,38 @@ export async function mountCremaApp(options = {}) {
       }
       if (options.onAfterFrame) options.onAfterFrame(!!rendered);
     }
-    requestAnimationFrame(loop);
+    if (!destroyed) rafId = requestAnimationFrame(loop);
   };
-  // Render initial frame synchronously before starting rAF
-  if (wasmExports.crema_step_frame) {
-    frameCount++;
-    const rendered = invokeWasm(() => wasmExports.crema_step_frame(16.6, cssW, layoutH));
-    if (options.onAfterFrame) options.onAfterFrame(!!rendered);
-  }
-  requestAnimationFrame(loop);
+
+  const destroy = () => {
+    if (destroyed) return;
+    destroyed = true;
+    if (rafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    for (let i = 0; i < cleanupFns.length; i++) {
+      try { cleanupFns[i](); } catch (_) {}
+    }
+    cleanupFns.length = 0;
+    if (glRenderer) {
+      glRenderer.dispose();
+      glRenderer = null;
+    }
+    imageCache.clear();
+    lastDrawSnap = null;
+    if (activeCremaInstance === api) activeCremaInstance = null;
+    if (window.__crema === api) delete window.__crema;
+  };
 
   const api = {
     exports: wasmExports,
     readStr,
     writeStr,
     invokeWasm,
-    renderer: glRenderer ? "webgl2" : "2d",
+    get renderer() { return glRenderer ? "webgl2" : "2d"; },
     syncSize: syncCanvasSize,
+    destroy,
     stats: () => ({
       frameCount,
       presentCount,
@@ -2545,7 +2847,17 @@ export async function mountCremaApp(options = {}) {
     key: (k) => invokeWasm(() => wasmExports.crema_key_down(writeStr(k))),
     step: (dt = 16.6) => invokeWasm(() => wasmExports.crema_step_frame(dt, cssW, layoutH)),
   };
+  activeCremaInstance = api;
   window.__crema = api;
+
+  // Render initial frame synchronously before starting rAF
+  if (wasmExports.crema_step_frame) {
+    frameCount++;
+    const rendered = invokeWasm(() => wasmExports.crema_step_frame(16.6, cssW, layoutH));
+    if (options.onAfterFrame) options.onAfterFrame(!!rendered);
+  }
+  if (!destroyed) rafId = requestAnimationFrame(loop);
+
   if (options.onReady) options.onReady(api);
   return api;
 }

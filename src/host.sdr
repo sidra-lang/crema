@@ -1,7 +1,10 @@
 // Crema Host FFI Bindings (`crema.host`):
 // Connects `crema.app.Runtime` to WebAssembly (`host/web/crema.js`) or Native (`host/native/crema_macos.m`) hosts.
+// - `envHost()` sends standard per-frame string tables (`strCount >= 0`), 100% compatible with v0.5 and v0.6+ hosts.
+// - `envHostDelta()` opts into the v0.6+ persistent delta string protocol (`strCount < 0`, 0 strings/frame in steady state).
 
 use crema.app.{HostBridge, MkHostBridge}
+use crema.gfx.{persistStrTableNew, persistStrTableApply}
 
 pub extern "crema_host_present" def cremaHostPresent(
     words: MutArray Int64,
@@ -14,9 +17,28 @@ pub extern "crema_host_set_cursor" def cremaHostSetCursor(cursor: String): Void
 pub extern "crema_host_focus_ime" def cremaHostFocusIme(inputId: String, value: String, x: Float, y: Float, w: Float, h: Float, padX: Float): Void
 pub extern "crema_host_blur_ime" def cremaHostBlurIme(): Void
 
+/// Wrap any v0.6+-capable `HostBridge` with a per-host persistent delta string table (`strCount < 0`).
+pub verified def persistHostBridge(inner: HostBridge): HostBridge = {
+    let persistTbl = persistStrTableNew();
+    MkHostBridge {
+        hbPresent: (w, wc, s, sc) -> {
+            let (deltaStrs, encodedSc) = persistStrTableApply(persistTbl, w, wc, s, sc);
+            inner.hbPresent(w, wc, deltaStrs, encodedSc)
+        },
+        hbSetCursor: inner.hbSetCursor,
+        hbFocusIme: inner.hbFocusIme,
+        hbBlurIme: inner.hbBlurIme,
+    }
+}
+
+/// Default host bridge (legacy `strCount >= 0` full string table, compatible with v0.5 and v0.6+ hosts).
 pub def envHost(): HostBridge = MkHostBridge {
     hbPresent: (w, wc, s, sc) -> cremaHostPresent(w, intToI32(wc), s, intToI32(sc)),
     hbSetCursor: (c) -> cremaHostSetCursor(c),
     hbFocusIme: (id, v, x, y, w, h, px) -> cremaHostFocusIme(id, v, x, y, w, h, px),
     hbBlurIme: () -> cremaHostBlurIme(),
 }
+
+/// Opt-in v0.6+ host bridge using the persistent delta string table (`strCount < 0`, 0 strings/frame in steady state).
+/// Requires `crema` v0.6+ Web (`host/web/crema.js`) or macOS native (`host/native/crema_macos.m`) host.
+pub def envHostDelta(): HostBridge = persistHostBridge(envHost())

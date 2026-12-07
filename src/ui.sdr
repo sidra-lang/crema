@@ -1176,8 +1176,8 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
             } else {
                 let iw = innerAvailW(st, availW);
                 let ih = innerAvailH(st, availH);
-                let childNeedW = needW && !isKnownAxis(st.bsWidth);
-                let childNeedH = needH && !isKnownAxis(st.bsHeight);
+                let childNeedW = (needW && !isKnownAxis(st.bsWidth)) || !isStretchOrGrowX(st, child);
+                let childNeedH = (needH && !isKnownAxis(st.bsHeight)) || !isStretchOrGrowY(st, child);
                 let cm = measureTreeAxes(child, iw, ih, childNeedW, childNeedH);
                 let (cw, ch) = measuredDims(cm);
                 MeInteractive(
@@ -1214,8 +1214,8 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
             } else {
                 let iw = innerAvailW(st, availW);
                 let ih = innerAvailH(st, availH);
-                let childNeedW = needW && !isKnownAxis(st.bsWidth);
-                let childNeedH = needH && !isKnownAxis(st.bsHeight);
+                let childNeedW = (needW && !isKnownAxis(st.bsWidth)) || !isStretchOrGrowX(st, child);
+                let childNeedH = (needH && !isKnownAxis(st.bsHeight)) || !isStretchOrGrowY(st, child);
                 let cm = measureTreeAxes(child, iw, ih, childNeedW, childNeedH);
                 let (cw, ch) = measuredDims(cm);
                 MeBox(
@@ -1247,7 +1247,8 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
                 while (match @cur { Nil -> false, _ -> true }) {
                     match @cur {
                         Cons(c, r) -> {
-                            let cm = measureTreeAxes(c, iw, ih, true, needH && !isKnownAxis(st.bsHeight));
+                            let cNeedH = (needH && !isKnownAxis(st.bsHeight)) || !isStretchOrGrowY(st, c);
+                            let cm = measureTreeAxes(c, iw, ih, true, cNeedH);
                             let (cw, ch) = measuredDims(cm);
                             let gx = elementGrowX(c);
                             let tier = if (gx > 0.0) 3 else rowShrinkTier(c);

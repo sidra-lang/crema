@@ -440,10 +440,53 @@ assert.deepEqual(
   capturedEnv.imports.crema_host_present(makeTextWord(2), 5, ["Gamma"], -3);
   assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "Gamma", "incremental persistent delta (-3) must append and resolve index 2 to Gamma");
 
-  // Frame 4: legacy strCount >= 0 still works cleanly
+  // Frame 4: legacy strCount >= 0 replaces active table and clears persistent state cleanly
   fillTextCalls.length = 0;
   capturedEnv.imports.crema_host_present(makeTextWord(0), 5, ["LegacyOnly"], 1);
   assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "LegacyOnly", "legacy strCount>=0 must continue to resolve frame-local strings");
+
+  // Frame 5: steady -1 after legacy frame must NOT reuse stale pre-legacy persistent strings
+  fillTextCalls.length = 0;
+  capturedEnv.imports.crema_host_present(makeTextWord(0), 5, [], -1);
+  assert.equal(fillTextCalls[fillTextCalls.length - 1]?.txt, "", "steady -1 after legacy frame must see cleared persistent table");
+
+  // Frame 6: font size key must NOT wrap at 204.8px (14px vs 218.8px)
+  const makeSizedText = (sz) => {
+    const words = new BigInt64Array(5);
+    const i32 = new Int32Array(words.buffer, words.byteOffset, 10);
+    const f64 = new Float64Array(words.buffer, words.byteOffset, 5);
+    i32[0] = 8; i32[1] = 0;
+    f64[1] = 10; f64[2] = 20; f64[3] = sz;
+    i32[8] = 5; i32[9] = 0x112233ff | 0;
+    return words;
+  };
+  capturedEnv.imports.crema_host_present(makeSizedText(14), 5, ["Small"], 1);
+  const smallFont = ctx2d.font;
+  capturedEnv.imports.crema_host_present(makeSizedText(218.8), 5, ["Huge"], 1);
+  const hugeFont = ctx2d.font;
+  assert.ok(smallFont.includes("14px") && hugeFont.includes("218.8px"), "font cache key must not wrap/collide at 204.8px");
 }
 
-console.log("  [PASS] crema.js IME, persistent delta strings, relative URL lookup & multi-instance canvas isolation verified");
+// 14. Backward-compatibility check: default studio.wasm (envHost) sends strCount >= 0 so old v0.5 hosts work on frame 1
+{
+  const seenCounts = [];
+  const legacyEnv = {
+    crema_host_present(_w, _wc, _s, sc) { seenCounts.push(sc); },
+    crema_host_set_cursor() {},
+    crema_host_focus_ime() {},
+    crema_host_blur_ime() {},
+  };
+  const legacyInst = await studioMod.instantiate(fs.readFileSync(wasmPath), { env: legacyEnv });
+  const ex = legacyInst.exports;
+  ex.crema_init(960, 640);
+  ex.crema_step_frame(16.6, 960, 640);
+  assert.ok(seenCounts.length >= 1 && seenCounts.every((c) => c >= 0), "default envHost() must emit non-negative strCount for old host compatibility");
+}
+
+// 15. Idempotent destroy() releases listeners & rAF cleanly
+appA.destroy();
+appA.destroy();
+appB.destroy();
+bareApp.destroy();
+
+console.log("  [PASS] crema.js IME, persistent delta strings, legacy host compat, destroy & multi-instance isolation verified");

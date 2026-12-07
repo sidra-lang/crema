@@ -5,19 +5,18 @@
 
 use std.option.{Option, Some, None}
 use std.list.{listAppend, listMap}
-use std.vec.{Vec, vecNew, vecLen, vecGet}
 use std.map.{Map, mapNew, mapGet, mapInsert}
 use std.control.{Functor, fmap}
 use crema.gfx.{
     Vec2, vec2, Rect, rect, minFloat, maxFloat, clampFloat,
-    DrawList, drawListWithCap, dlClear, dlEnablePersistStrs, dlTakeDeltaStrs, dlMaybeShrinkWords,
+    DrawList, drawListWithCap, dlClear,
     dlWordCount, dlStrCount, dlRawWords, dlRawStrs, drawClearBg, emitImeClear
 }
 use crema.ui.{
     Theme, Element, scrollPinnedSentinel,
     UiHitAction, ActClick, ActFocusInput, ActSwallow,
     PlacedHitbox, PlacedScroll, PlacedDrag, PlacedWheel, UiFrameCtx, MkUiFrameCtx,
-    renderUiRootInto, hitTestUiVec, findScrollZoneAtVec, findDragZoneAtVec, findWheelZoneAtVec
+    renderUiRoot, hitTestUi, findScrollZoneAt, findDragZoneAt, findWheelZoneAt
 }
 
 // ============================================================================
@@ -137,10 +136,10 @@ pub data Runtime model msg {
         rtInputHandler: Cell (Option (String -> msg)),
         rtSubmitMsg: Cell (Option msg),
         rtScrollOffsets: Map String Float,
-        rtHits: Vec (PlacedHitbox msg),
-        rtScrolls: Vec PlacedScroll,
-        rtDrags: Vec (PlacedDrag msg),
-        rtWheels: Vec (PlacedWheel msg),
+        rtHits: Cell (List (PlacedHitbox msg)),
+        rtScrolls: Cell (List PlacedScroll),
+        rtDrags: Cell (List (PlacedDrag msg)),
+        rtWheels: Cell (List (PlacedWheel msg)),
         rtDirty: Cell Bool,
         rtTickAutoDirty: Cell Bool,
     },
@@ -199,7 +198,6 @@ pub verified def runtimeCreate(cfg: AppConfig model msg, width: Float, height: F
     let vp = rect(0.0, 0.0, maxFloat(240.0, width), maxFloat(180.0, height));
     let (m0, initCmd) = cfg.appInit(vp);
     let dl = drawListWithCap(512, 64);
-    dlEnablePersistStrs(dl, true);
     let rt = MkRuntime {
         rtCfg: cfg,
         rtHost: host,
@@ -214,10 +212,10 @@ pub verified def runtimeCreate(cfg: AppConfig model msg, width: Float, height: F
         rtInputHandler: cell None,
         rtSubmitMsg: cell None,
         rtScrollOffsets: mapNew(),
-        rtHits: vecNew(),
-        rtScrolls: vecNew(),
-        rtDrags: vecNew(),
-        rtWheels: vecNew(),
+        rtHits: cell Nil,
+        rtScrolls: cell Nil,
+        rtDrags: cell Nil,
+        rtWheels: cell Nil,
         rtDirty: cell true,
         rtTickAutoDirty: cell true,
     };
@@ -253,28 +251,32 @@ pub verified def rtRenderOffscreen(rt: Runtime model msg): DrawList = {
         ufScrolls: rt.rtScrollOffsets,
     };
     let rootEl = rt.rtCfg.appView(vp, curModel);
-    let activeIme = renderUiRootInto(rootEl, fctx, dl, rt.rtHits, rt.rtScrolls, rt.rtDrags, rt.rtWheels);
-    match activeIme {
+    let res = renderUiRoot(rootEl, fctx, dl);
+    rt.rtHits <- res.urHits;
+    rt.rtScrolls <- res.urScrolls;
+    rt.rtDrags <- res.urDrags;
+    rt.rtWheels <- res.urWheels;
+    match res.urActiveIme {
         Some(_) -> (),
         None -> emitImeClear(dl),
     };
 
     // Clamp stored scroll offsets to newly computed `psMaxScroll` (preserving sticky-bottom sentinel)
-    let nScrolls = vecLen(rt.rtScrolls);
-    let si = cell 0;
-    while (@si < nScrolls) {
-        let idx = @si;
-        match vecGet(rt.rtScrolls, idx) {
-            Some(sz) -> match mapGet(rt.rtScrollOffsets, sz.psId) {
-                Some(curOff) ->
-                    if (sz.psStickyDefault && curOff >= scrollPinnedSentinel() - 10.0) ()
-                    else if (curOff > sz.psMaxScroll) mapInsert(rt.rtScrollOffsets, sz.psId, sz.psMaxScroll)
-                    else (),
-                None -> (),
+    let curS = cell res.urScrolls;
+    while (match @curS { Nil -> false, _ -> true }) {
+        match @curS {
+            Cons(sz, rest) -> {
+                match mapGet(rt.rtScrollOffsets, sz.psId) {
+                    Some(curOff) ->
+                        if (sz.psStickyDefault && curOff >= scrollPinnedSentinel() - 10.0) ()
+                        else if (curOff > sz.psMaxScroll) mapInsert(rt.rtScrollOffsets, sz.psId, sz.psMaxScroll)
+                        else (),
+                    None -> (),
+                };
+                curS <- rest
             },
-            None -> (),
-        };
-        si <- idx + 1
+            Nil -> (),
+        }
     };
 
     rt.rtDirty <- false;
@@ -304,16 +306,14 @@ pub verified def rtStepFrame(rt: Runtime model msg, dtMs: Float, width: Float, h
     if (!(@rt.rtDirty)) false
     else {
         let dl = rtRenderOffscreen(rt);
-        dlMaybeShrinkWords(dl);
-        let (deltaStrs, encodedStrCount) = dlTakeDeltaStrs(dl);
-        rt.rtHost.hbPresent(dlRawWords(dl), dlWordCount(dl), deltaStrs, encodedStrCount);
+        rt.rtHost.hbPresent(dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
         true
     }
 }
 
 pub verified def rtPointerMove(rt: Runtime model msg, x: Float, y: Float): Void = {
     rt.rtPointer <- vec2(x, y);
-    let (nextKey, nextCur) = match hitTestUiVec(rt.rtHits, x, y) {
+    let (nextKey, nextCur) = match hitTestUi(@rt.rtHits, x, y) {
         Some(hb) -> (hb.phKey, hb.phCursor),
         None -> ("", "default"),
     };
@@ -329,7 +329,7 @@ pub verified def rtPointerMove(rt: Runtime model msg, x: Float, y: Float): Void 
 
 pub verified def rtPointerClick(rt: Runtime model msg, x: Float, y: Float): Void = {
     rt.rtPointer <- vec2(x, y);
-    match hitTestUiVec(rt.rtHits, x, y) {
+    match hitTestUi(@rt.rtHits, x, y) {
         None ->
             if (strLen(@rt.rtFocusedInput) > 0) {
                 rt.rtFocusedInput <- "";
@@ -392,9 +392,9 @@ pub verified def rtIsPinnedBottom(rt: Runtime model msg, scrollId: String): Bool
     }
 
 pub verified def rtScrollWheel(rt: Runtime model msg, x: Float, y: Float, deltaY: Float): Void =
-    match findScrollZoneAtVec(rt.rtScrolls, x, y) {
+    match findScrollZoneAt(@rt.rtScrolls, x, y) {
         Some(sz) -> applyScrollZoneDelta(rt, sz, deltaY),
-        None -> match findWheelZoneAtVec(rt.rtWheels, x, y) {
+        None -> match findWheelZoneAt(@rt.rtWheels, x, y) {
             Some(wz) -> rtDispatch(rt, wz.pwOnWheel(wz.pwRect, vec2(x, y), deltaY)),
             None -> (),
         },
@@ -406,9 +406,9 @@ pub verified def rtPointerDrag(
     curX: Float, curY: Float,
     dx: Float, dy: Float
 ): Void =
-    match findScrollZoneAtVec(rt.rtScrolls, startX, startY) {
+    match findScrollZoneAt(@rt.rtScrolls, startX, startY) {
         Some(sz) -> applyScrollZoneDelta(rt, sz, 0.0 - dy),
-        None -> match findDragZoneAtVec(rt.rtDrags, startX, startY) {
+        None -> match findDragZoneAt(@rt.rtDrags, startX, startY) {
             Some(dz) -> rtDispatch(rt, dz.pdOnDrag(dz.pdRect, vec2(curX, curY), vec2(dx, dy))),
             None -> (),
         },

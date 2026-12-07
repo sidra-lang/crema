@@ -483,16 +483,18 @@ pub verified def measureWrappedParagraph(font: FontSpec, maxW: Float, s: String)
             let prevW = @curW;
             let isCjk3 = b0 >= 228 && b0 <= 233 && idx < n - 2;
             let isAsc = b0 < 128;
-            let isNl = b0 == 10;
+            let slowCp = if (isCjk3 || isAsc) 0 else utf8CpFromLead(s, idx, n, b0);
+            let isNl = if (isAsc) b0 == 10 else if (isCjk3) false else slowCp == 10;
             let nextIdx = if (isCjk3) idx + 3 else if (isAsc) idx + 1 else utf8NextFromLead(b0, idx, n);
             let cw =
                 if (isCjk3) sz
                 else if (isAsc) (if (isNl) 0.0 else (if (isMono) 0.60 else asciiWidthAt(lut, b0)) * sz)
-                else codepointWidthFactor(utf8CpFromLead(s, idx, n, b0), isMono) * sz;
+                else if (isNl) 0.0
+                else codepointWidthFactor(slowCp, isMono) * sz;
             let noBreak =
                 if (isCjk3) false
                 else if (isAsc) (b0 == 44 || b0 == 46 || b0 == 33 || b0 == 63)
-                else isCjkNoBreakStart(utf8CpFromLead(s, idx, n, b0));
+                else isCjkNoBreakStart(slowCp);
             let effLimit = if (noBreak) noBreakLimit else limit;
             let overF = floatGtFlag(prevW + cw, effLimit);
             let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
@@ -538,16 +540,18 @@ pub verified def wrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: String):
             let curLines = @linesRev;
             let isCjk3 = b0 >= 228 && b0 <= 233 && idx < n - 2;
             let isAsc = b0 < 128;
-            let isNl = b0 == 10;
+            let slowCp = if (isCjk3 || isAsc) 0 else utf8CpFromLead(s, idx, n, b0);
+            let isNl = if (isAsc) b0 == 10 else if (isCjk3) false else slowCp == 10;
             let nextIdx = if (isCjk3) idx + 3 else if (isAsc) idx + 1 else utf8NextFromLead(b0, idx, n);
             let cw =
                 if (isCjk3) sz
                 else if (isAsc) (if (isNl) 0.0 else (if (isMono) 0.60 else asciiWidthAt(lut, b0)) * sz)
-                else codepointWidthFactor(utf8CpFromLead(s, idx, n, b0), isMono) * sz;
+                else if (isNl) 0.0
+                else codepointWidthFactor(slowCp, isMono) * sz;
             let noBreak =
                 if (isCjk3) false
                 else if (isAsc) (b0 == 44 || b0 == 46 || b0 == 33 || b0 == 63)
-                else isCjkNoBreakStart(utf8CpFromLead(s, idx, n, b0));
+                else isCjkNoBreakStart(slowCp);
             let effLimit = if (noBreak) noBreakLimit else limit;
             let overF = floatGtFlag(prevW + cw, effLimit);
             let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
@@ -619,17 +623,66 @@ verified def textFontCacheKey(isMono: Bool, sz: Float): Int =
 verified def textWrapCacheKey(isMono: Bool, sz: Float, maxW: Float): Int =
     ((if (isMono) 1 else 0) ^ (floatToBits64(sz) * 1099511628211)) ^ (floatToBits64(maxW) * 2654435761)
 
-/// Cached exact `measureTextWidth` (2-generation bounded cache; NaN/Inf/long strings bypass cleanly).
+verified def putWidthHot(fk: Int, s: String, e: WidthCacheEntry): Void = {
+    if (@widthCacheEntries >= 2048) {
+        let oldWarm = @widthWarmBuckets;
+        mapClear(oldWarm);
+        widthWarmBuckets <- @widthHotBuckets;
+        widthHotBuckets <- oldWarm;
+        widthCacheEntries <- 0
+    } else ();
+    let curHot = @widthHotBuckets;
+    let b = match mapGet(curHot, fk) {
+        Some(ex) -> ex,
+        None -> { let nb: Map String WidthCacheEntry = mapNew(); mapInsert(curHot, fk, nb); nb },
+    };
+    mapInsert(b, s, e);
+    widthCacheEntries <- @widthCacheEntries + 1
+}
+
+verified def putParaMeasHot(wk: Int, s: String, e: ParaMeasureEntry): Void = {
+    if (@paraMeasCacheEntries >= 2048) {
+        let oldWarm = @paraMeasWarmBuckets;
+        mapClear(oldWarm);
+        paraMeasWarmBuckets <- @paraMeasHotBuckets;
+        paraMeasHotBuckets <- oldWarm;
+        paraMeasCacheEntries <- 0
+    } else ();
+    let curHot = @paraMeasHotBuckets;
+    let b = match mapGet(curHot, wk) {
+        Some(ex) -> ex,
+        None -> { let nb: Map String ParaMeasureEntry = mapNew(); mapInsert(curHot, wk, nb); nb },
+    };
+    mapInsert(b, s, e);
+    paraMeasCacheEntries <- @paraMeasCacheEntries + 1
+}
+
+verified def putParaWrapHot(wk: Int, s: String, e: ParaWrapEntry): Void = {
+    if (@paraWrapCacheEntries >= 1024) {
+        let oldWarm = @paraWrapWarmBuckets;
+        mapClear(oldWarm);
+        paraWrapWarmBuckets <- @paraWrapHotBuckets;
+        paraWrapHotBuckets <- oldWarm;
+        paraWrapCacheEntries <- 0
+    } else ();
+    let curHot = @paraWrapHotBuckets;
+    let b = match mapGet(curHot, wk) {
+        Some(ex) -> ex,
+        None -> { let nb: Map String ParaWrapEntry = mapNew(); mapInsert(curHot, wk, nb); nb },
+    };
+    mapInsert(b, s, e);
+    paraWrapCacheEntries <- @paraWrapCacheEntries + 1
+}
+
+/// Cached exact `measureTextWidth` (2-generation strictly bounded cache; empty/NaN/Inf/long strings bypass cleanly).
 pub verified def cachedMeasureTextWidth(font: FontSpec, s: String): Float = {
     let n = strLen(s);
     let sz = font.fsSize;
-    if (n == 0) 0.0
-    else if (n > 512 || !(sz > 0.0 && sz < 1000.0)) measureTextWidth(font, s)
+    if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0)) measureTextWidth(font, s)
     else {
         let isMono = match font.fsFamily { FontMono -> true, _ -> false };
         let fk = textFontCacheKey(isMono, sz);
-        let hot = @widthHotBuckets;
-        let hitHot = match mapGet(hot, fk) {
+        let hitHot = match mapGet(@widthHotBuckets, fk) {
             Some(b) -> match mapGet(b, s) {
                 Some(e) -> if (e.wceMono == isMono && e.wceSize == sz) Some(e.wceWidth) else None,
                 None -> None,
@@ -648,30 +701,12 @@ pub verified def cachedMeasureTextWidth(font: FontSpec, s: String): Float = {
                 };
                 match hitWarm {
                     Some(e) -> {
-                        let b = match mapGet(hot, fk) {
-                            Some(ex) -> ex,
-                            None -> { let nb: Map String WidthCacheEntry = mapNew(); mapInsert(hot, fk, nb); nb },
-                        };
-                        mapInsert(b, s, e);
-                        widthCacheEntries <- @widthCacheEntries + 1;
+                        putWidthHot(fk, s, e);
                         e.wceWidth
                     },
                     None -> {
                         let w = measureTextWidth(font, s);
-                        if (@widthCacheEntries >= 2048) {
-                            let oldWarm = @widthWarmBuckets;
-                            mapClear(oldWarm);
-                            widthWarmBuckets <- hot;
-                            widthHotBuckets <- oldWarm;
-                            widthCacheEntries <- 0
-                        } else ();
-                        let curHot = @widthHotBuckets;
-                        let b = match mapGet(curHot, fk) {
-                            Some(ex) -> ex,
-                            None -> { let nb: Map String WidthCacheEntry = mapNew(); mapInsert(curHot, fk, nb); nb },
-                        };
-                        mapInsert(b, s, WidthCacheEntry { wceMono: isMono, wceSize: sz, wceWidth: w });
-                        widthCacheEntries <- @widthCacheEntries + 1;
+                        putWidthHot(fk, s, WidthCacheEntry { wceMono: isMono, wceSize: sz, wceWidth: w });
                         w
                     },
                 }
@@ -684,13 +719,11 @@ pub verified def cachedMeasureTextWidth(font: FontSpec, s: String): Float = {
 pub verified def cachedMeasureWrappedParagraph(font: FontSpec, maxW: Float, s: String): (Int, Float) = {
     let n = strLen(s);
     let sz = font.fsSize;
-    if (n == 0) (1, 0.0)
-    else if (n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) measureWrappedParagraph(font, maxW, s)
+    if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) measureWrappedParagraph(font, maxW, s)
     else {
         let isMono = match font.fsFamily { FontMono -> true, _ -> false };
         let wk = textWrapCacheKey(isMono, sz, maxW);
-        let hot = @paraMeasHotBuckets;
-        let hitHot = match mapGet(hot, wk) {
+        let hitHot = match mapGet(@paraMeasHotBuckets, wk) {
             Some(b) -> match mapGet(b, s) {
                 Some(e) -> if (e.pmeMono == isMono && e.pmeSize == sz && e.pmeMaxW == maxW) Some((e.pmeLineCount, e.pmeMaxLineW)) else None,
                 None -> None,
@@ -709,30 +742,12 @@ pub verified def cachedMeasureWrappedParagraph(font: FontSpec, maxW: Float, s: S
                 };
                 match hitWarm {
                     Some(e) -> {
-                        let b = match mapGet(hot, wk) {
-                            Some(ex) -> ex,
-                            None -> { let nb: Map String ParaMeasureEntry = mapNew(); mapInsert(hot, wk, nb); nb },
-                        };
-                        mapInsert(b, s, e);
-                        paraMeasCacheEntries <- @paraMeasCacheEntries + 1;
+                        putParaMeasHot(wk, s, e);
                         (e.pmeLineCount, e.pmeMaxLineW)
                     },
                     None -> {
                         let (lc, mw) = measureWrappedParagraph(font, maxW, s);
-                        if (@paraMeasCacheEntries >= 2048) {
-                            let oldWarm = @paraMeasWarmBuckets;
-                            mapClear(oldWarm);
-                            paraMeasWarmBuckets <- hot;
-                            paraMeasHotBuckets <- oldWarm;
-                            paraMeasCacheEntries <- 0
-                        } else ();
-                        let curHot = @paraMeasHotBuckets;
-                        let b = match mapGet(curHot, wk) {
-                            Some(ex) -> ex,
-                            None -> { let nb: Map String ParaMeasureEntry = mapNew(); mapInsert(curHot, wk, nb); nb },
-                        };
-                        mapInsert(b, s, ParaMeasureEntry { pmeMono: isMono, pmeSize: sz, pmeMaxW: maxW, pmeLineCount: lc, pmeMaxLineW: mw });
-                        paraMeasCacheEntries <- @paraMeasCacheEntries + 1;
+                        putParaMeasHot(wk, s, ParaMeasureEntry { pmeMono: isMono, pmeSize: sz, pmeMaxW: maxW, pmeLineCount: lc, pmeMaxLineW: mw });
                         (lc, mw)
                     },
                 }
@@ -745,13 +760,11 @@ pub verified def cachedMeasureWrappedParagraph(font: FontSpec, maxW: Float, s: S
 pub verified def cachedWrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: String): (List String, Float) = {
     let n = strLen(s);
     let sz = font.fsSize;
-    if (n == 0) ([""], 0.0)
-    else if (n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) wrapTextLinesWithWidth(font, maxW, s)
+    if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) wrapTextLinesWithWidth(font, maxW, s)
     else {
         let isMono = match font.fsFamily { FontMono -> true, _ -> false };
         let wk = textWrapCacheKey(isMono, sz, maxW);
-        let hot = @paraWrapHotBuckets;
-        let hitHot = match mapGet(hot, wk) {
+        let hitHot = match mapGet(@paraWrapHotBuckets, wk) {
             Some(b) -> match mapGet(b, s) {
                 Some(e) -> if (e.pweMono == isMono && e.pweSize == sz && e.pweMaxW == maxW) Some((e.pweLines, e.pweMaxLineW)) else None,
                 None -> None,
@@ -770,30 +783,12 @@ pub verified def cachedWrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: St
                 };
                 match hitWarm {
                     Some(e) -> {
-                        let b = match mapGet(hot, wk) {
-                            Some(ex) -> ex,
-                            None -> { let nb: Map String ParaWrapEntry = mapNew(); mapInsert(hot, wk, nb); nb },
-                        };
-                        mapInsert(b, s, e);
-                        paraWrapCacheEntries <- @paraWrapCacheEntries + 1;
+                        putParaWrapHot(wk, s, e);
                         (e.pweLines, e.pweMaxLineW)
                     },
                     None -> {
                         let (lines, mw) = wrapTextLinesWithWidth(font, maxW, s);
-                        if (@paraWrapCacheEntries >= 1024) {
-                            let oldWarm = @paraWrapWarmBuckets;
-                            mapClear(oldWarm);
-                            paraWrapWarmBuckets <- hot;
-                            paraWrapHotBuckets <- oldWarm;
-                            paraWrapCacheEntries <- 0
-                        } else ();
-                        let curHot = @paraWrapHotBuckets;
-                        let b = match mapGet(curHot, wk) {
-                            Some(ex) -> ex,
-                            None -> { let nb: Map String ParaWrapEntry = mapNew(); mapInsert(curHot, wk, nb); nb },
-                        };
-                        mapInsert(b, s, ParaWrapEntry { pweMono: isMono, pweSize: sz, pweMaxW: maxW, pweLines: lines, pweMaxLineW: mw });
-                        paraWrapCacheEntries <- @paraWrapCacheEntries + 1;
+                        putParaWrapHot(wk, s, ParaWrapEntry { pweMono: isMono, pweSize: sz, pweMaxW: maxW, pweLines: lines, pweMaxLineW: mw });
                         (lines, mw)
                     },
                 }
@@ -847,11 +842,6 @@ pub data DrawList {
         dlWordLen: Cell Int,
         dlStrs: Cell (MutArray String),
         dlStrLen: Cell Int,
-        dlStrMap: Map String Int,
-        dlPersistStrs: Cell Bool,
-        dlSyncedStrLen: Cell Int,
-        dlStrResetPending: Cell Bool,
-        dlLowWaterFrames: Cell Int,
         dlCmds: Cell Int,
     },
 }
@@ -874,24 +864,11 @@ pub verified def drawListWithCap(initWordCap: Int, initStrCap: Int): DrawList = 
         dlWordLen: cell 0,
         dlStrs: cell arrayNew(sc, ""),
         dlStrLen: cell 0,
-        dlStrMap: mapNew(),
-        dlPersistStrs: cell false,
-        dlSyncedStrLen: cell 0,
-        dlStrResetPending: cell false,
-        dlLowWaterFrames: cell 0,
         dlCmds: cell 0,
     }
 }
 
 pub verified def drawListNew(): DrawList = drawListWithCap(512, 64)
-
-/// Enable cross-frame persistent string interning on `dl` (used by `crema.app.Runtime` to send
-/// only newly seen delta strings across the FFI boundary on steady-state frames).
-pub verified def dlEnablePersistStrs(dl: DrawList, on: Bool): Void = {
-    dl.dlPersistStrs <- on;
-    dl.dlSyncedStrLen <- 0;
-    dl.dlStrResetPending <- on
-}
 
 verified def clearStrsArr(strs: MutArray String, rawLen: Int): Void = {
     let cap = arrayLen(strs);
@@ -907,26 +884,75 @@ verified def clearStrsArr(strs: MutArray String, rawLen: Int): Void = {
 }
 
 pub verified def dlClear(dl: DrawList): Void = {
-    let persist = @dl.dlPersistStrs;
-    if (persist) {
-        if (@dl.dlStrLen >= 4096) {
-            clearStrsArr(@dl.dlStrs, @dl.dlStrLen);
-            mapClear(dl.dlStrMap);
-            dl.dlStrLen <- 0;
-            dl.dlSyncedStrLen <- 0;
-            dl.dlStrResetPending <- true
-        } else ()
-    } else {
-        clearStrsArr(@dl.dlStrs, @dl.dlStrLen);
-        mapClear(dl.dlStrMap);
-        dl.dlStrLen <- 0;
-        dl.dlSyncedStrLen <- 0
-    };
+    clearStrsArr(@dl.dlStrs, @dl.dlStrLen);
     dl.dlWordLen <- 0;
+    dl.dlStrLen <- 0;
     dl.dlCmds <- 0
 }
 
 def emptyStrArr: MutArray String = arrayNew(0, "")
+
+/// Per-host cross-frame persistent delta string table (opt-in via host capability negotiation,
+/// keeping `MkDrawList` 100% source/ABI compatible with v0.5.0 and safe against `dlRawStrs` mutation).
+pub data PersistStrTable {
+    pstMap: Map String Int,
+    pstArr: Cell (MutArray String),
+    pstLen: Cell Int,
+    pstSyncedLen: Cell Int,
+    pstNeedReset: Cell Bool,
+}
+
+pub verified def persistStrTableNew(): PersistStrTable = PersistStrTable {
+    pstMap: mapNew(),
+    pstArr: cell arrayNew(64, ""),
+    pstLen: cell 0,
+    pstSyncedLen: cell 0,
+    pstNeedReset: cell true,
+}
+
+pub verified def persistStrTableReset(tbl: PersistStrTable): Void = {
+    clearStrsArr(@tbl.pstArr, @tbl.pstLen);
+    mapClear(tbl.pstMap);
+    tbl.pstLen <- 0;
+    tbl.pstSyncedLen <- 0;
+    tbl.pstNeedReset <- true
+}
+
+verified def growPersistArr(tbl: PersistStrTable, curArr: MutArray String, rawLen: Int, s: String): Int = {
+    let curCap = arrayLen(curArr);
+    let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
+    let nextCap = if (curCap <= 1073741822) maxInt(64, curCap * 2) else maxInt(curCap, 2147483647);
+    let nextArr = arrayNew(nextCap, "");
+    let i = cell 0;
+    while (@i < curLen)
+        invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
+    {
+        let idx = @i;
+        arraySet(nextArr, idx, arrayGet(curArr, idx));
+        i <- idx + 1
+    };
+    if (curLen < nextCap) arraySet(nextArr, curLen, s) else ();
+    tbl.pstArr <- nextArr;
+    tbl.pstLen <- curLen + 1;
+    mapInsert(tbl.pstMap, s, curLen);
+    curLen
+}
+
+verified def persistIntern(tbl: PersistStrTable, s: String): Int =
+    match mapGet(tbl.pstMap, s) {
+        Some(idx) -> idx,
+        None -> {
+            let curArr = @tbl.pstArr;
+            let curLen = @tbl.pstLen;
+            if (tryPutStrAt(curArr, curLen, s)) {
+                tbl.pstLen <- curLen + 1;
+                mapInsert(tbl.pstMap, s, curLen);
+                curLen
+            } else {
+                growPersistArr(tbl, curArr, curLen, s)
+            }
+        },
+    }
 
 verified def copyStrSliceArr(src: MutArray String, startIdx: Int, count: Int): MutArray String = {
     let n = if (count < 0) 0 else count;
@@ -945,27 +971,106 @@ verified def copyStrSliceArr(src: MutArray String, startIdx: Int, count: Int): M
     delta
 }
 
-/// Extract delta strings added since the last `dlTakeDeltaStrs` call, returning `(deltaArr, encodedStrCount)`.
-/// Negative `encodedStrCount` signals persistent delta mode to hosts:
-///   `resetFlag = ((-code - 1) & 1)`, `deltaCount = ((-code - 1) >>> 1)`.
-/// When zero new strings appeared and no reset is pending, returns `(emptyStrArr, -1)` with zero allocation.
-pub verified def dlTakeDeltaStrs(dl: DrawList): (MutArray String, Int) = {
-    if (!(@dl.dlPersistStrs)) {
-        (@dl.dlStrs, @dl.dlStrLen)
+verified def remapStrIdx(remap: MutArray Int, oldIdx: Int): Int =
+    if (oldIdx >= 0 && oldIdx < arrayLen(remap)) arrayGet(remap, oldIdx) else oldIdx
+
+verified def remapDrawListWords(words: MutArray Int64, rawWordCount: Int, remap: MutArray Int): Void = {
+    let wCap = arrayLen(words);
+    let wc = if (rawWordCount < 0) 0 else if (rawWordCount > wCap) wCap else rawWordCount;
+    let w = cell 0;
+    while (@w < wc)
+        invariant 0 <= @w && @w <= wc
+        decreases wc - @w
+    {
+        let cw = @w;
+        let h = arrayGet(words, cw);
+        let op = unpackLo32(h);
+        let aux = unpackHi32(h);
+        let step =
+            if (op == 1) 3
+            else if (op == 2) 11
+            else if (op == 3) 10
+            else if (op == 4) 7
+            else if (op == 5) 7
+            else if (op == 6) {
+                if (aux >= 0 && aux <= 1073741820) 3 + aux * 2 else wc - cw
+            } else if (op == 7) {
+                if (aux >= 0 && aux <= 715827880) 3 + aux * 3 else wc - cw
+            } else if (op == 8) {
+                arraySet(words, cw, packI32Pair(8, remapStrIdx(remap, aux)));
+                5
+            } else if (op == 9) {
+                arraySet(words, cw, packI32Pair(9, remapStrIdx(remap, aux)));
+                7
+            } else if (op == 10) 5
+            else if (op == 11) 1
+            else if (op == 12) 6
+            else if (op == 13) 1
+            else if (op == 14) {
+                arraySet(words, cw, packI32Pair(14, remapStrIdx(remap, aux)));
+                if (cw + 1 < wc) {
+                    let h1 = arrayGet(words, cw + 1);
+                    let vIdx = remapStrIdx(remap, unpackLo32(h1));
+                    let pIdx = remapStrIdx(remap, unpackHi32(h1));
+                    arraySet(words, cw + 1, packI32Pair(vIdx, pIdx))
+                } else ();
+                10
+            } else if (op == 15) 1
+            else if (op == 16) 4
+            else wc - cw;
+        let nextW = if (step > 0 && cw <= wc - step) cw + step else wc;
+        w <- nextW
+    }
+}
+
+/// Remap `words`' string indices in-place against `tbl` and return `(deltaArr, encodedStrCount)`.
+/// Negative `encodedStrCount` encodes `(resetBit, deltaCount)` via `-(deltaCount * 2 + resetBit + 1)`.
+/// If a single frame would overflow the 32-bit negative encoding range, falls back cleanly to legacy
+/// full-table delivery `(strs, strCount)` and resets `tbl`.
+pub verified def persistStrTableApply(
+    tbl: PersistStrTable,
+    words: MutArray Int64,
+    wordCount: Int,
+    strs: MutArray String,
+    strCount: Int
+): (MutArray String, Int) = {
+    let sCap = arrayLen(strs);
+    let nStr = if (strCount < 0) 0 else if (strCount > sCap) sCap else strCount;
+    // If single frame alone exceeds safe 32-bit negative delta encoding, fall back cleanly to legacy full table
+    if (nStr > 536870900) {
+        persistStrTableReset(tbl);
+        (strs, nStr)
     } else {
-        let curLen = @dl.dlStrLen;
-        let synced0 = @dl.dlSyncedStrLen;
-        let reset = @dl.dlStrResetPending;
+        if (@tbl.pstLen >= 4096 || (@tbl.pstLen > 536870900 - nStr)) {
+            persistStrTableReset(tbl)
+        } else ();
+        let remap = arrayNew(nStr, 0);
+        let i = cell 0;
+        while (@i < nStr)
+            invariant 0 <= @i && @i <= nStr && arrayLen(remap) == nStr
+            decreases nStr - @i
+        {
+            let k = @i;
+            let s = arrayGet(strs, k);
+            arraySet(remap, k, persistIntern(tbl, s));
+            i <- k + 1
+        };
+        remapDrawListWords(words, wordCount, remap);
+        let curLen = @tbl.pstLen;
+        let synced0 = @tbl.pstSyncedLen;
+        let reset = @tbl.pstNeedReset;
         let startIdx = if (reset) 0 else if (synced0 < 0) 0 else if (synced0 > curLen) curLen else synced0;
         let deltaCount = if (curLen > startIdx) curLen - startIdx else 0;
-        let resetBit = if (reset) 1 else 0;
-        dl.dlSyncedStrLen <- curLen;
-        dl.dlStrResetPending <- false;
-        let encoded = -(deltaCount * 2 + resetBit + 1);
-        if (deltaCount == 0) {
-            (emptyStrArr, encoded)
+        if (deltaCount > 536870900) {
+            persistStrTableReset(tbl);
+            (strs, nStr)
         } else {
-            (copyStrSliceArr(@dl.dlStrs, startIdx, deltaCount), encoded)
+            let resetBit = if (reset) 1 else 0;
+            tbl.pstSyncedLen <- curLen;
+            tbl.pstNeedReset <- false;
+            let encoded = -(deltaCount * 2 + resetBit + 1);
+            if (deltaCount == 0) (emptyStrArr, encoded)
+            else (copyStrSliceArr(@tbl.pstArr, startIdx, deltaCount), encoded)
         }
     }
 }
@@ -997,22 +1102,21 @@ verified def shrinkWordsArr(curArr: MutArray Int64, rawUsed: Int): MutArray Int6
     }
 }
 
-/// Shrink an oversized `dlWords` buffer after sustained low usage (e.g. leaving a heavy 2D battle scene)
-/// so WasmGC array copies stay proportional to active frame size.
-pub verified def dlMaybeShrinkWords(dl: DrawList): Void = {
+/// Shrink an oversized `dlWords` buffer after sustained low usage so WasmGC array copies stay proportional.
+pub verified def dlMaybeShrinkWords(dl: DrawList, lowWaterStreak: Cell Int): Void = {
     let used = @dl.dlWordLen;
     let curArr = @dl.dlWords;
     let cap = arrayLen(curArr);
     if (cap >= 4096 && used >= 0 && used * 4 < cap) {
-        let streak = @dl.dlLowWaterFrames + 1;
+        let streak = @lowWaterStreak + 1;
         if (streak >= 45) {
             dl.dlWords <- shrinkWordsArr(curArr, used);
-            dl.dlLowWaterFrames <- 0
+            lowWaterStreak <- 0
         } else {
-            dl.dlLowWaterFrames <- streak
+            lowWaterStreak <- streak
         }
     } else {
-        dl.dlLowWaterFrames <- 0
+        lowWaterStreak <- 0
     }
 }
 
@@ -1076,6 +1180,24 @@ verified def ensureWords(dl: DrawList, extra: Int): MutArray Int64 = {
     else growWordsSlow(dl, curArr, curLen, extra)
 }
 
+verified def findStrInArr(arr: MutArray String, rawLen: Int, s: String): Int = {
+    let cap = arrayLen(arr);
+    let n = if (rawLen < 0) 0 else if (rawLen > cap) cap else rawLen;
+    let sLen = strLen(s);
+    let i = cell 0;
+    let found = cell -1;
+    while (@i < n && @found < 0)
+        invariant 0 <= @i && @i <= n
+        decreases n - @i
+    {
+        let idx = @i;
+        let cand = arrayGet(arr, idx);
+        if (strLen(cand) == sLen && cand == s) found <- idx else ();
+        i <- idx + 1
+    };
+    @found
+}
+
 verified def internStrSlow(dl: DrawList, curArr: MutArray String, rawLen: Int, s: String): Int = {
     let curCap = arrayLen(curArr);
     let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
@@ -1092,7 +1214,6 @@ verified def internStrSlow(dl: DrawList, curArr: MutArray String, rawLen: Int, s
     if (curLen < nextCap) arraySet(nextArr, curLen, s) else ();
     dl.dlStrs <- nextArr;
     dl.dlStrLen <- curLen + 1;
-    mapInsert(dl.dlStrMap, s, curLen);
     curLen
 }
 
@@ -1102,21 +1223,18 @@ verified def tryPutStrAt(arr: MutArray String, idx: Int, s: String): Bool =
         true
     } else false
 
-pub verified def dlInternStr(dl: DrawList, s: String): Int =
-    match mapGet(dl.dlStrMap, s) {
-        Some(idx) -> idx,
-        None -> {
-            let curArr = @dl.dlStrs;
-            let curLen = @dl.dlStrLen;
-            if (tryPutStrAt(curArr, curLen, s)) {
-                dl.dlStrLen <- curLen + 1;
-                mapInsert(dl.dlStrMap, s, curLen);
-                curLen
-            } else {
-                internStrSlow(dl, curArr, curLen, s)
-            }
-        },
+pub verified def dlInternStr(dl: DrawList, s: String): Int = {
+    let curArr = @dl.dlStrs;
+    let curLen = @dl.dlStrLen;
+    let existing = findStrInArr(curArr, curLen, s);
+    if (existing >= 0) existing
+    else if (tryPutStrAt(curArr, curLen, s)) {
+        dl.dlStrLen <- curLen + 1;
+        curLen
+    } else {
+        internStrSlow(dl, curArr, curLen, s)
     }
+}
 
 verified def bumpCmd(dl: DrawList): Void =
     dl.dlCmds <- @dl.dlCmds + 1

@@ -492,9 +492,10 @@ pub verified def drawCatmullTapered(
             k <- if (ck < n) ck + 1 else ck;
             cur <- nextCur
         };
-        let subs = if (n == 2) 1 else clampInt(2, maxInt(2, 65536 / (n - 1)), subdivsPerSeg);
-        let sampleCount = if (n == 2) 2 else (n - 1) * subs + 1;
-        if (sampleCount >= 2 && sampleCount <= 262144) {
+        let subs = if (n == 2) 1 else clampInt(1, 1048576, subdivsPerSeg);
+        let segs = n - 1;
+        let sampleCount = if (n == 2) 2 else if (segs <= 268435455 / subs) segs * subs + 1 else 0;
+        if (sampleCount >= 2 && sampleCount <= 268435456) {
             let cxArr = arrayNew(sampleCount, 0.0);
             let cyArr = arrayNew(sampleCount, 0.0);
             if (n == 2) {
@@ -544,37 +545,78 @@ pub verified def drawCatmullTapered(
                     seg <- s + 1
                 }
             };
-            let polyN = sampleCount * 2;
-            let pxArr = arrayNew(polyN, 0.0);
-            let pyArr = arrayNew(polyN, 0.0);
             let invNm1 = 1.0 / intToFloat(sampleCount - 1);
             let dW = endHalfW - startHalfW;
-            let i = cell 0;
-            while (@i < sampleCount)
-                invariant 0 <= @i && @i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(pxArr) == polyN && arrayLen(pyArr) == polyN
-                decreases sampleCount - @i
-            {
-                let idx = @i;
-                let iPrev = if (idx > 0) idx - 1 else 0;
-                let iNext = if (idx + 1 < sampleCount) idx + 1 else sampleCount - 1;
-                let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
-                let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
-                let tl = sqrt(tdx * tdx + tdy * tdy);
-                let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
-                let ny = if (tl < 0.000001) 0.0 else tdx / tl;
-                let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
-                let ox = nx * hw;
-                let oy = ny * hw;
-                let cx0 = arrayGet(cxArr, idx);
-                let cy0 = arrayGet(cyArr, idx);
-                arraySet(pxArr, idx, cx0 + ox);
-                arraySet(pyArr, idx, cy0 + oy);
-                let rIdx = polyN - 1 - idx;
-                arraySet(pxArr, rIdx, cx0 - ox);
-                arraySet(pyArr, rIdx, cy0 - oy);
-                i <- idx + 1
-            };
-            drawPolygonXY(dl, pxArr, pyArr, polyN, fillCol, strokeCol, strokeW)
+            if (strokeCol == 0 || strokeW <= 0.0) {
+                // Fill-only fast path: emit adjacent convex 4-vertex strip quads (O(N), avoids concave ear-clipping)
+                let qx = arrayNew(4, 0.0);
+                let qy = arrayNew(4, 0.0);
+                let lxPrev = cell 0.0;
+                let lyPrev = cell 0.0;
+                let rxPrev = cell 0.0;
+                let ryPrev = cell 0.0;
+                let i = cell 0;
+                while (@i < sampleCount)
+                    invariant 0 <= @i && @i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(qx) == 4 && arrayLen(qy) == 4
+                    decreases sampleCount - @i
+                {
+                    let idx = @i;
+                    let iPrev = if (idx > 0) idx - 1 else 0;
+                    let iNext = if (idx + 1 < sampleCount) idx + 1 else sampleCount - 1;
+                    let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
+                    let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
+                    let tl = sqrt(tdx * tdx + tdy * tdy);
+                    let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
+                    let ny = if (tl < 0.000001) 0.0 else tdx / tl;
+                    let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
+                    let cx0 = arrayGet(cxArr, idx);
+                    let cy0 = arrayGet(cyArr, idx);
+                    let lx = cx0 + nx * hw;
+                    let ly = cy0 + ny * hw;
+                    let rx = cx0 - nx * hw;
+                    let ry = cy0 - ny * hw;
+                    if (idx > 0) {
+                        arraySet(qx, 0, @lxPrev); arraySet(qy, 0, @lyPrev);
+                        arraySet(qx, 1, lx);      arraySet(qy, 1, ly);
+                        arraySet(qx, 2, rx);      arraySet(qy, 2, ry);
+                        arraySet(qx, 3, @rxPrev); arraySet(qy, 3, @ryPrev);
+                        drawPolygonXY(dl, qx, qy, 4, fillCol, 0, 0.0)
+                    } else ();
+                    lxPrev <- lx; lyPrev <- ly;
+                    rxPrev <- rx; ryPrev <- ry;
+                    i <- idx + 1
+                }
+            } else {
+                let polyN = sampleCount * 2;
+                let pxArr = arrayNew(polyN, 0.0);
+                let pyArr = arrayNew(polyN, 0.0);
+                let i = cell 0;
+                while (@i < sampleCount)
+                    invariant 0 <= @i && @i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(pxArr) == polyN && arrayLen(pyArr) == polyN
+                    decreases sampleCount - @i
+                {
+                    let idx = @i;
+                    let iPrev = if (idx > 0) idx - 1 else 0;
+                    let iNext = if (idx + 1 < sampleCount) idx + 1 else sampleCount - 1;
+                    let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
+                    let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
+                    let tl = sqrt(tdx * tdx + tdy * tdy);
+                    let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
+                    let ny = if (tl < 0.000001) 0.0 else tdx / tl;
+                    let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
+                    let ox = nx * hw;
+                    let oy = ny * hw;
+                    let cx0 = arrayGet(cxArr, idx);
+                    let cy0 = arrayGet(cyArr, idx);
+                    arraySet(pxArr, idx, cx0 + ox);
+                    arraySet(pyArr, idx, cy0 + oy);
+                    let rIdx = polyN - 1 - idx;
+                    arraySet(pxArr, rIdx, cx0 - ox);
+                    arraySet(pyArr, rIdx, cy0 - oy);
+                    i <- idx + 1
+                };
+                drawPolygonXY(dl, pxArr, pyArr, polyN, fillCol, strokeCol, strokeW)
+            }
         } else ()
     }
 }
