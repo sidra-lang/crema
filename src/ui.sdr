@@ -1,12 +1,11 @@
 // Crema Layer 1 (`crema.ui`):
 // Clay-inspired declarative Flexbox / ZStack / ScrollView layout engine,
-// `Functor Element` component composition, CJK paragraph wrapping, and automatic hitbox/IME collection.
+// `mapElement` component composition, CJK paragraph wrapping, and automatic hitbox/IME collection.
 
 use std.option.{Option, Some, None}
 use std.list.{listLen, listRev, listAppend, listMap}
 use std.vec.{Vec, vecNew, vecPush, vecLen, vecGet, vecClear, vecToList}
 use std.map.{Map, mapGet}
-use std.control.{Functor, fmap}
 use crema.gfx.{
     Vec2, vec2, Rect, MkRect, rect, rectContains, rectIntersect,
     Color, rgba, rgb, hexColor, withAlpha,
@@ -371,7 +370,7 @@ pub verified def themeDark(): Theme = MkTheme {
 }
 
 // ============================================================================
-// 2. Declarative `Element msg` AST & `Functor` Instance
+// 2. Declarative `Element msg` AST & `mapElement`
 // ============================================================================
 
 pub data CanvasHit msg {
@@ -449,10 +448,6 @@ pub verified def mapElement(f: a -> b, el: Element a): Element b = match el {
     ElCol(st, children) -> ElCol(st, listMap(children, (c) -> mapElement(f, c))),
     ElZStack(st, children) -> ElZStack(st, listMap(children, (c) -> mapElement(f, c))),
     ElScroll(sid, sticky, st, child) -> ElScroll(sid, sticky, st, mapElement(f, child)),
-}
-
-instance Functor Element {
-    def fmap(el, f) = mapElement(f, el)
 }
 
 // ============================================================================

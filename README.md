@@ -7,9 +7,9 @@ Declarative **UI & 2D Stage Framework** for [Sidra](https://github.com/sidra-lan
 | Module | Responsibility |
 | --- | --- |
 | `crema.gfx` | 8-byte word-aligned binary `DrawList` (`MutArray Int64` + interned `MutArray String`), `0xRRGGBBAA` color algebra, and UTF-8 / CJK-aware text measurement & wrapping |
-| `crema.ui` | Clay-inspired two-pass Flexbox (`row`, `wrapRow`, `col`, `zstack`, `scrollView`, `SizeFixed` / `SizeFit` / `SizeGrow` / `SizePercent`), `instance Functor Element` (`fmap` component composition), neutral `themeLight()` / `themeDark()`, automatic scroll/hover/focus/IME management, and embedded `canvasStage` / `canvasInteractive` |
+| `crema.ui` | Clay-inspired two-pass Flexbox (`row`, `wrapRow`, `col`, `zstack`, `scrollView`, `SizeFixed` / `SizeFit` / `SizeGrow` / `SizePercent`), `mapElement` component composition, neutral `themeLight()` / `themeDark()`, automatic scroll/hover/focus/IME management, and embedded `canvasStage` / `canvasInteractive` |
 | `crema.stage` | `Camera2D` (frame-rate-independent spring follow, zoom, trauma shake, `worldToScreen` ⇄ `screenToWorld`), keyframe tracks, **Hit-Stop** time dilation, **2-Bone Analytic IK** (`solveTwoBoneIk`), Catmull-Rom / Bezier tapered ribbons, and 2D particle bursts |
-| `crema.app` | TEA (`AppConfig model msg` + `Functor Cmd` with extensible `CmdPerform(() -> Void)` + pluggable `HostBridge` with zero-FFI `headlessHost()`) runtime: **dirty-driven 0%-idle redraw** when `appTick: None`, or **60fps simulation loop** when `appTick: Some(tickFn)` |
+| `crema.app` | TEA (`AppConfig model msg` + `mapCmd` with extensible `CmdPerform(() -> Void)` + pluggable `HostBridge` with zero-FFI `headlessHost()`) runtime: **dirty-driven 0%-idle redraw** when `appTick: None`, or **60fps simulation loop** when `appTick: Some(tickFn)` |
 | `crema.host` | Thin `envHost()` bindings connecting `crema.app.Runtime` to `wasm-gc` Web (`host/web/crema.js`) or `native` macOS (`host/native/crema_macos.m`) |
 
 ## Dual Hosts (`host/`)

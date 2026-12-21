@@ -1,6 +1,6 @@
 // Crema Headless Verification Suite (`tests/spec.sdr`):
 // Tests binary `DrawList` word encoding, RGBA & CJK typography metrics, Flexbox `Fixed`/`Grow` layout,
-// `ScrollView` viewport hitbox clipping, `Functor` message mapping, `Camera2D` inverse projection,
+// `ScrollView` viewport hitbox clipping, `mapElement` message mapping, `Camera2D` inverse projection,
 // Hit-Stop time dilation, 2-Bone Analytic IK precision (< 1e-5), and dirty-driven TEA `Runtime`.
 
 use std.option.{Option, Some, None}
@@ -9,7 +9,6 @@ use std.list.listLen
 use std.map.mapNew
 use std.buf.{bufNew, bufPushStr, bufToString}
 use std.str.{intToStr, floatToStr}
-use std.control.fmap
 use std.conc.{spawn, await}
 use sys.io.eprintLn
 use sys.proc.exit
@@ -29,6 +28,7 @@ use crema.gfx.{
     drawClearBg, drawRect, drawEllipse, drawPolygon, drawPolygonXY, drawRibbon, drawText, AlignLeft, AlignCenter, absFloat
 }
 use crema.ui.{
+    mapElement,
     themeLight, themeDark,
     wFixed, hFixed, wGrow, hGrow, fillSpace, pad, gap, alignX, alignY,
     AlignStart, AlignMid, AlignEnd, AlignStretch,
@@ -135,7 +135,7 @@ def testUiLayoutAndFunctor(): Result Void String = {
     ]);
     let tree: Element RootMsg = row([wFixed(800.0), hFixed(120.0), pad(10.0), gap(20.0)], [
         button(th, "left-fixed", "Fixed", Some(TopClicked)),
-        fmap(subView, WrappedSub),
+        mapElement(WrappedSub, subView),
         scrollView("test-scroll", [wGrow(2.0), hFixed(80.0)],
             col([wGrow(1.0), gap(10.0)], [
                 button(th, "vis-btn", "Visible", Some(TopClicked)),
@@ -161,7 +161,7 @@ def testUiLayoutAndFunctor(): Result Void String = {
     let out = renderUiRoot(tree, fctx, dl);
     assertTrue("recorded 1 scroll zone with positive maxScroll", listLen(out.urScrolls) == 1)?;
 
-    // Click inside mapped Functor child button -> produces WrappedSub(SubClicked(7))!
+    // Click inside mapped child button -> produces WrappedSub(SubClicked(7))!
     let hitSub = hitTestUi(out.urHits, 130.0, 26.0);
     let subOk = match hitSub {
         Some(hb) -> match hb.phAction {
@@ -170,7 +170,7 @@ def testUiLayoutAndFunctor(): Result Void String = {
         },
         None -> false,
     };
-    assertTrue("Functor.fmap routes child button hitbox to WrappedSub(SubClicked(7))", subOk)?;
+    assertTrue("mapElement routes child button hitbox to WrappedSub(SubClicked(7))", subOk)?;
 
     // Off-viewport button inside ScrollView (below y=90) must be clipped from hitboxes!
     let hasClippedBtn = {
@@ -197,7 +197,7 @@ def testUiLayoutAndFunctor(): Result Void String = {
     ]);
     let (_, wrapH) = measureElement(wrappedChips, 180.0, 400.0);
     assertTrue("wrapRow wraps 3 wide chips across >= 2 lines", wrapH > 68.0)?;
-    printLn("  [PASS] crema.ui: Flexbox Grow/Fixed/WrapRow layout, ScrollView hitbox clipping & Functor.fmap");
+    printLn("  [PASS] crema.ui: Flexbox Grow/Fixed/WrapRow layout, ScrollView hitbox clipping & mapElement");
     Ok(())
 }
 

@@ -1,12 +1,11 @@
 // Crema Layer 3 (`crema.app`):
 // TEA (The Elm Architecture) pure state runtime (`AppConfig model msg`),
-// `Functor Cmd`, pluggable `HostBridge` (headless or native/web FFI),
+// `mapCmd`, pluggable `HostBridge` (headless or native/web FFI),
 // automatic scroll/hover/focus/IME management, and dirty-driven / 60fps host loop.
 
 use std.option.{Option, Some, None}
 use std.list.{listAppend, listMap}
 use std.map.{Map, mapNew, mapGet, mapInsert}
-use std.control.{Functor, fmap}
 use crema.gfx.{
     Vec2, vec2, Rect, rect, minFloat, maxFloat, clampFloat,
     DrawList, drawListWithCap, dlClear,
@@ -40,7 +39,7 @@ pub verified def headlessHost(): HostBridge = MkHostBridge {
 }
 
 // ============================================================================
-// 2. Side-Effect Commands (`Cmd msg`) with `Functor`
+// 2. Side-Effect Commands (`Cmd msg`)
 // ============================================================================
 
 pub data Cmd msg {
@@ -63,10 +62,6 @@ pub verified def mapCmd(f: a -> b, cmd: Cmd a): Cmd b = match cmd {
     CmdScrollToBottom(sid) -> CmdScrollToBottom(sid),
     CmdBlurIme -> CmdBlurIme,
     CmdRedraw -> CmdRedraw,
-}
-
-instance Functor Cmd {
-    def fmap(cmd, f) = mapCmd(f, cmd)
 }
 
 pub verified def cmdNone(): Cmd msg = CmdNone
