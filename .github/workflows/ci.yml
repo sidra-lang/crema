@@ -61,8 +61,8 @@ jobs:
       - name: Typecheck, docs, headless unit suite & WasmGC Studio build
         run: |
           sidra check
-          sidra verify
-          sidra verify --pkg crema=src --src-root src tests/spec.sdr
+          sidra verify --timeout 15000
+          sidra verify --timeout 15000 --pkg crema=src --src-root src tests/spec.sdr
           sidra doc crema.ui >/dev/null
           sidra test
           make wasm
@@ -164,7 +164,7 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "14.0"
         run: |
           sidra check
-          sidra verify
-          sidra verify --pkg crema=src --src-root src tests/spec.sdr
+          sidra verify --timeout 15000
+          sidra verify --timeout 15000 --pkg crema=src --src-root src tests/spec.sdr
           sidra doc crema.ui >/dev/null
           make test
