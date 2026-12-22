@@ -7,7 +7,6 @@
 use std.option.{Option, Some, None}
 use std.list.{listLen, listAppend, listMap, listRev}
 use std.str.intToStr
-use std.control.fmap
 use crema.gfx.{
     Vec2, vec2, vAdd, vSub, vScale, vNorm, Rect, rect,
     Color, rgba, hexColor, withAlpha,
@@ -19,7 +18,7 @@ use crema.ui.{
     Theme, themeLight, themeDark,
     AlignMid, AlignStretch,
     wFixed, hFixed, wGrow, hGrow, fillSpace, pad, padXY, gap, alignY, bg, border, rounded, clipped,
-    CanvasHit, canvasHit, Element,
+    CanvasHit, canvasHit, Element, mapElement,
     spacer, growSpacer, card, row, col, scrollView,
     label, heading, mutedText, paragraph, badge, progressBar,
     button, outlineButton, textInput, canvasInteractive
@@ -41,7 +40,7 @@ use crema.app.{
 use crema.host.envHost
 
 // ============================================================================
-// 1. Isolated Reusable Sub-Component (`ParamControl`) Composed via `Functor.fmap`
+// 1. Isolated Reusable Sub-Component (`ParamControl`) Composed via `mapElement`
 // ============================================================================
 
 data ParamModel {
@@ -476,7 +475,7 @@ def viewStudio(_vp: Rect, st: StudioModel): Element StudioMsg = {
             row([wGrow(1.0), alignY(AlignMid), gap(12.0)], [
                 badge("CREMA", th.thPrimaryText, th.thPrimary, th.thPrimaryHover),
                 heading(th, 19.0, "Declarative UI & 2D Stage Studio"),
-                mutedText(th, 12.5, "Binary DrawList · Flexbox · Functor.fmap · 2-Bone IK"),
+                mutedText(th, 12.5, "Binary DrawList · Flexbox · mapElement · 2-Bone IK"),
                 growSpacer(),
                 badge("Pulses x" + intToStr(st.smPulses), th.thPrimary, withAlpha(th.thPrimary, 0.12), withAlpha(th.thPrimary, 0.35)),
                 outlineButton(th, "btn-theme", st.smDark, if (st.smDark) "Light Theme" else "Dark Theme", Some(ToggleDarkTheme))
@@ -485,17 +484,17 @@ def viewStudio(_vp: Rect, st: StudioModel): Element StudioMsg = {
 
         // Main Split Workspace: Left Controls + Right Interactive 2D Stage
         row([fillSpace(), gap(16.0), alignY(AlignStretch)], [
-            // Left Column (Fixed 400px): Functor Sub-Components + Scrollable Log + Text Input
+            // Left Column (Fixed 400px): Mapped Sub-Components + Scrollable Log + Text Input
             col([wFixed(400.0), hGrow(1.0), gap(14.0)], [
                 card(th, [wGrow(1.0), gap(10.0)], [
                     row([wGrow(1.0), alignY(AlignMid)], [
-                        heading(th, 15.0, "Component Composition (Functor.fmap)"),
+                        heading(th, 15.0, "Component Composition (mapElement)"),
                         growSpacer(),
                         mutedText(th, 11.5, "Isolated state")
                     ]),
                     row([wGrow(1.0), gap(10.0)], [
-                        fmap(viewParam(th, "eng", st.smEnergy), EnergyParamMsg),
-                        fmap(viewParam(th, "spd", st.smSpeed), SpeedParamMsg)
+                        mapElement(EnergyParamMsg, viewParam(th, "eng", st.smEnergy)),
+                        mapElement(SpeedParamMsg, viewParam(th, "spd", st.smSpeed))
                     ])
                 ]),
 
@@ -575,56 +574,56 @@ def studioAppConfig(dark: Bool): AppConfig StudioModel StudioMsg = MkAppConfig {
 // 5. Exported Host Entry Points (Shared by `wasm-gc` Web & `native` macOS Hosts)
 // ============================================================================
 
-def globalRuntime: Cell (Option (Runtime StudioModel StudioMsg)) = cellNew(None)
+def globalRuntime: Cell (Option (Runtime StudioModel StudioMsg)) = cell None
 
 def main(): Void = ()
 
 pub def crema_init(w: Float, h: Float): Void = {
     let rt = runtimeCreate(studioAppConfig(false), w, h, envHost());
-    cellSet(globalRuntime, Some(rt))
+    globalRuntime <- Some(rt)
 }
 
-pub def crema_step_frame(dtMs: Float, w: Float, h: Float): Bool = match cellGet(globalRuntime) {
+pub def crema_step_frame(dtMs: Float, w: Float, h: Float): Bool = match @globalRuntime {
     None -> false,
     Some(rt) -> rtStepFrame(rt, dtMs, w, h),
 }
 
-pub def crema_pointer_move(x: Float, y: Float): Void = match cellGet(globalRuntime) {
+pub def crema_pointer_move(x: Float, y: Float): Void = match @globalRuntime {
     None -> (),
     Some(rt) -> rtPointerMove(rt, x, y),
 }
 
-pub def crema_pointer_click(x: Float, y: Float): Void = match cellGet(globalRuntime) {
+pub def crema_pointer_click(x: Float, y: Float): Void = match @globalRuntime {
     None -> (),
     Some(rt) -> rtPointerClick(rt, x, y),
 }
 
-pub def crema_pointer_drag(sx: Float, sy: Float, cx: Float, cy: Float, dx: Float, dy: Float): Void = match cellGet(globalRuntime) {
+pub def crema_pointer_drag(sx: Float, sy: Float, cx: Float, cy: Float, dx: Float, dy: Float): Void = match @globalRuntime {
     None -> (),
     Some(rt) -> rtPointerDrag(rt, sx, sy, cx, cy, dx, dy),
 }
 
-pub def crema_scroll_wheel(x: Float, y: Float, dy: Float): Void = match cellGet(globalRuntime) {
+pub def crema_scroll_wheel(x: Float, y: Float, dy: Float): Void = match @globalRuntime {
     None -> (),
     Some(rt) -> rtScrollWheel(rt, x, y, dy),
 }
 
-pub def crema_text_input(inpId: String, val: String): Void = match cellGet(globalRuntime) {
+pub def crema_text_input(inpId: String, val: String): Void = match @globalRuntime {
     None -> (),
     Some(rt) -> rtTextInput(rt, inpId, val),
 }
 
-pub def crema_text_submit(inpId: String): Void = match cellGet(globalRuntime) {
+pub def crema_text_submit(inpId: String): Void = match @globalRuntime {
     None -> (),
     Some(rt) -> rtTextSubmit(rt, inpId),
 }
 
-pub def crema_blur_input(): Void = match cellGet(globalRuntime) {
+pub def crema_blur_input(): Void = match @globalRuntime {
     None -> (),
     Some(rt) -> rtBlurInput(rt),
 }
 
-pub def crema_key_down(key: String): Void = match cellGet(globalRuntime) {
+pub def crema_key_down(key: String): Void = match @globalRuntime {
     None -> (),
     Some(rt) -> rtKeyDown(rt, key),
 }

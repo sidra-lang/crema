@@ -1,15 +1,14 @@
 // Crema Headless Verification Suite (`tests/spec.sdr`):
 // Tests binary `DrawList` word encoding, RGBA & CJK typography metrics, Flexbox `Fixed`/`Grow` layout,
-// `ScrollView` viewport hitbox clipping, `Functor` message mapping, `Camera2D` inverse projection,
+// `ScrollView` viewport hitbox clipping, `mapElement` message mapping, `Camera2D` inverse projection,
 // Hit-Stop time dilation, 2-Bone Analytic IK precision (< 1e-5), and dirty-driven TEA `Runtime`.
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.list.listLen
 use std.map.mapNew
-use std.buf.{bufNew, bufPushStr, bufToString}
+use std.bytes.{bytesNew, bytesPushStr, bytesToString}
 use std.str.{intToStr, floatToStr}
-use std.control.fmap
 use std.conc.{spawn, await}
 use sys.io.eprintLn
 use sys.proc.exit
@@ -32,7 +31,7 @@ use crema.ui.{
     themeLight, themeDark,
     wFixed, hFixed, wGrow, hGrow, fillSpace, pad, gap, alignX, alignY,
     AlignStart, AlignMid, AlignEnd, AlignStretch,
-    Element, box, row, wrapRow, col, scrollView, scrollViewSticky, spacer, textAligned, paragraph, button, interactive,
+    Element, mapElement, box, row, wrapRow, col, scrollView, scrollViewSticky, spacer, textAligned, paragraph, button, interactive,
     PlacedHitbox, MkPlacedHitbox, UiHitAction, ActClick, UiFrameCtx, MkUiFrameCtx,
     measureElement, renderUiRoot, renderUiRootInto, hitTestUi, hitTestUiVec
 }
@@ -100,13 +99,13 @@ def testGfxLayer(): Result Void String = {
     assertTrue("truncateWithEllipsis NaN fontSize -> abc...", truncateWithEllipsis(fontSans(0.0 / 0.0, 500), 20.0, "abc") == "abc…")?;
     assertTrue("wrapTextLines empty -> 1 empty line", listLen(wrapTextLines(fn, 100.0, "")) == 1)?;
     // Astra P1 regression: 131,072-char wrapTextLines & truncateWithEllipsis in default dev mode
-    let bigBuf = bufNew();
-    let bi = cellNew(0);
-    while (cellGet(bi) < 131072) {
-        bufPushStr(bigBuf, "a");
-        cellSet(bi, cellGet(bi) + 1)
+    let bigBuf = bytesNew();
+    let bi = cell 0;
+    while (@bi < 131072) {
+        bytesPushStr(bigBuf, "a");
+        bi <- @bi + 1
     };
-    let bigTxt = bufToString(bigBuf);
+    let bigTxt = bytesToString(bigBuf);
     let bigLines = wrapTextLines(fn, 10000000.0, bigTxt);
     assertTrue("wrapTextLines(131072 ASCII) -> 1 line", listLen(bigLines) == 1)?;
     assertTrue("truncateWithEllipsis(131072 ASCII) non-empty", strLen(truncateWithEllipsis(fn, 100.0, bigTxt)) > 0)?;
@@ -135,7 +134,7 @@ def testUiLayoutAndFunctor(): Result Void String = {
     ]);
     let tree: Element RootMsg = row([wFixed(800.0), hFixed(120.0), pad(10.0), gap(20.0)], [
         button(th, "left-fixed", "Fixed", Some(TopClicked)),
-        fmap(subView, WrappedSub),
+        mapElement(WrappedSub, subView),
         scrollView("test-scroll", [wGrow(2.0), hFixed(80.0)],
             col([wGrow(1.0), gap(10.0)], [
                 button(th, "vis-btn", "Visible", Some(TopClicked)),
@@ -161,7 +160,7 @@ def testUiLayoutAndFunctor(): Result Void String = {
     let out = renderUiRoot(tree, fctx, dl);
     assertTrue("recorded 1 scroll zone with positive maxScroll", listLen(out.urScrolls) == 1)?;
 
-    // Click inside mapped Functor child button -> produces WrappedSub(SubClicked(7))!
+    // Click inside mapped child button -> produces WrappedSub(SubClicked(7))!
     let hitSub = hitTestUi(out.urHits, 130.0, 26.0);
     let subOk = match hitSub {
         Some(hb) -> match hb.phAction {
@@ -170,22 +169,22 @@ def testUiLayoutAndFunctor(): Result Void String = {
         },
         None -> false,
     };
-    assertTrue("Functor.fmap routes child button hitbox to WrappedSub(SubClicked(7))", subOk)?;
+    assertTrue("mapElement routes child button hitbox to WrappedSub(SubClicked(7))", subOk)?;
 
     // Off-viewport button inside ScrollView (below y=90) must be clipped from hitboxes!
     let hasClippedBtn = {
-        let cur = cellNew(out.urHits);
-        let found = cellNew(false);
-        while (match cellGet(cur) { Nil -> false, _ -> true }) {
-            match cellGet(cur) {
+        let cur = cell out.urHits;
+        let found = cell false;
+        while (match @cur { Nil -> false, _ -> true }) {
+            match @cur {
                 Cons(hb, r) -> {
-                    if (hb.phKey == "clipped-btn") cellSet(found, true) else ();
-                    cellSet(cur, r)
+                    if (hb.phKey == "clipped-btn") found <- true else ();
+                    cur <- r
                 },
                 Nil -> (),
             }
         };
-        cellGet(found)
+        @found
     };
     assertTrue("scrolled-out child button is clipped from hit testing", !hasClippedBtn)?;
 
@@ -197,25 +196,25 @@ def testUiLayoutAndFunctor(): Result Void String = {
     ]);
     let (_, wrapH) = measureElement(wrappedChips, 180.0, 400.0);
     assertTrue("wrapRow wraps 3 wide chips across >= 2 lines", wrapH > 68.0)?;
-    printLn("  [PASS] crema.ui: Flexbox Grow/Fixed/WrapRow layout, ScrollView hitbox clipping & Functor.fmap");
+    printLn("  [PASS] crema.ui: Flexbox Grow/Fixed/WrapRow layout, ScrollView hitbox clipping & mapElement");
     Ok(())
 }
 
 def findHitRect(hits: List (PlacedHitbox msg), key: String): Option Rect = {
-    let cur = cellNew(hits);
-    let found: Cell (Option Rect) = cellNew(None);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
+    let cur = cell hits;
+    let found: Cell (Option Rect) = cell None;
+    while (match @cur { Nil -> false, _ -> true }) {
+        match @cur {
             Cons(hb, r) -> {
                 if (hb.phKey == key) {
-                    cellSet(found, Some(hb.phRect));
-                    cellSet(cur, Nil)
-                } else cellSet(cur, r)
+                    found <- Some(hb.phRect);
+                    cur <- Nil
+                } else cur <- r
             },
             Nil -> (),
         }
     };
-    cellGet(found)
+    @found
 }
 
 def testWrapRowAlignmentAndRowOverflow(): Result Void String = {
@@ -415,13 +414,13 @@ def testStageLayer(): Result Void String = {
     assertTrue("Catmull-Rom subdivides 3 segments * 4 + 1 == 13 pts", listLen(spline) == 13)?;
     assertTrue("Catmull-Rom <= 2 pts returns unchanged", listLen(sampleCatmullRom([vec2(0.0, 0.0), vec2(1.0, 1.0)], 4)) == 2)?;
     let bigSpline = sampleCatmullRom([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 0.0)], 1048577);
-    let spCur = cellNew(bigSpline);
-    let spCnt = cellNew(0);
-    while (match cellGet(spCur) { Nil -> false, _ -> true }) {
-        cellSet(spCnt, cellGet(spCnt) + 1);
-        match cellGet(spCur) { Cons(_, r) -> cellSet(spCur, r), Nil -> () }
+    let spCur = cell bigSpline;
+    let spCnt = cell 0;
+    while (match @spCur { Nil -> false, _ -> true }) {
+        spCnt <- @spCnt + 1;
+        match @spCur { Cons(_, r) -> spCur <- r, Nil -> () }
     };
-    assertTrue("Catmull-Rom 3 pts subdiv=1048577 -> 2097155 pts", cellGet(spCnt) == 2097155)?;
+    assertTrue("Catmull-Rom 3 pts subdiv=1048577 -> 2097155 pts", @spCnt == 2097155)?;
     assertTrue("buildTaperedPolygon < 2 pts -> Nil", listLen(buildTaperedPolygon([vec2(0.0, 0.0)], 2.0, 1.0)) == 0)?;
     assertTrue("buildTaperedPolygon 3 pts -> 6 vertices", listLen(buildTaperedPolygon([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 5.0)], 4.0, 1.0)) == 6)?;
 
@@ -444,7 +443,7 @@ data CounterAppMsg {
 
 def testDirtyDrivenAppRuntime(): Result Void String = {
     let th = themeLight();
-    let effectHits = cellNew(0);
+    let effectHits = cell 0;
     let cfg = basicUiApp(
         th,
         (_vp) -> (10, CmdNone),
@@ -453,7 +452,7 @@ def testDirtyDrivenAppRuntime(): Result Void String = {
             DoubleBump -> (count, cmdBatch([
                 CmdEmit(Bump(3)),
                 CmdEmit(Bump(4)),
-                cmdPerform(() -> cellSet(effectHits, cellGet(effectHits) + 1)),
+                cmdPerform(() -> effectHits <- @effectHits + 1),
             ])),
         },
         (_vp, count) -> col([fillSpace(), pad(20.0)], [
@@ -472,7 +471,7 @@ def testDirtyDrivenAppRuntime(): Result Void String = {
     // Click button at (45, 35) -> triggers DoubleBump -> CmdBatch([Bump(3), Bump(4), CmdPerform]) -> model == 17!
     rtPointerClick(rt, 45.0, 35.0);
     assertTrue("Click dispatched CmdBatch -> model == 17", rtModel(rt) == 17)?;
-    assertTrue("CmdPerform ran custom side effect once", cellGet(effectHits) == 1)?;
+    assertTrue("CmdPerform ran custom side effect once", @effectHits == 1)?;
 
     let rendered3 = rtStepFrame(rt, 16.6, 640.0, 480.0);
     assertTrue("Frame 3 redraws after state mutation", rendered3)?;
@@ -500,30 +499,30 @@ def testDefaultRealtimeAppRuntime(): Result Void String = {
 
 def testIdleTickOptInRuntime(): Result Void String = {
     let th = themeLight();
-    let tickCount = cellNew(0);
-    let wantRedraw = cellNew(false);
+    let tickCount = cell 0;
+    let wantRedraw = cell false;
     let cfg: AppConfig Int CounterAppMsg = realtimeGameApp(
         th,
         (_vp) -> (0, CmdNone),
         (_m: CounterAppMsg, c: Int) -> (c, CmdNone),
         (_dt: Float, _vp: Rect, count: Int) -> {
-            cellSet(tickCount, cellGet(tickCount) + 1);
-            if (cellGet(wantRedraw)) {
-                cellSet(wantRedraw, false);
+            tickCount <- @tickCount + 1;
+            if (@wantRedraw) {
+                wantRedraw <- false;
                 (count + 1, cmdRedraw())
             } else (count, CmdNone)
         },
         (_vp, c) -> col([fillSpace()], [button(th, "b", intToStr(c), None)])
     );
 
-    cellSet(tickCount, 0);
+    tickCount <- 0;
     let rt = runtimeCreate(cfg, 320.0, 240.0, headlessHost());
     rtSetTickAutoDirty(rt, false);
     assertTrue("Idle-tick frame 1 renders initial dirty state", rtStepFrame(rt, 16.6, 320.0, 240.0))?;
     assertTrue("Idle-tick frame 2 skips redraw when idle", !rtStepFrame(rt, 16.6, 320.0, 240.0))?;
-    assertTrue("tickFn still ran on idle frame", cellGet(tickCount) == 2)?;
+    assertTrue("tickFn still ran on idle frame", @tickCount == 2)?;
 
-    cellSet(wantRedraw, true);
+    wantRedraw <- true;
     assertTrue("Idle-tick frame 3 redraws when tick emits CmdRedraw", rtStepFrame(rt, 16.6, 320.0, 240.0))?;
     assertTrue("Model updated on CmdRedraw tick", rtModel(rt) == 1)?;
     assertTrue("Idle-tick frame 4 returns to 0% idle redraw", !rtStepFrame(rt, 16.6, 320.0, 240.0))?;

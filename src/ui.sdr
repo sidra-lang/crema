@@ -1,12 +1,11 @@
 // Crema Layer 1 (`crema.ui`):
 // Clay-inspired declarative Flexbox / ZStack / ScrollView layout engine,
-// `Functor Element` component composition, CJK paragraph wrapping, and automatic hitbox/IME collection.
+// `mapElement` component composition, CJK paragraph wrapping, and automatic hitbox/IME collection.
 
 use std.option.{Option, Some, None}
 use std.list.{listLen, listRev, listAppend, listMap}
 use std.vec.{Vec, vecNew, vecPush, vecLen, vecGet, vecClear, vecToList}
 use std.map.{Map, mapGet}
-use std.control.{Functor, fmap}
 use crema.gfx.{
     Vec2, vec2, Rect, MkRect, rect, rectContains, rectIntersect,
     Color, rgba, rgb, hexColor, withAlpha,
@@ -111,205 +110,77 @@ pub verified def applyStylesFrom(base: BoxStyle, mods: List StyleMod): BoxStyle 
 pub verified def applyStyles(mods: List StyleMod): BoxStyle =
     applyStylesFrom(defaultBoxStyle(), mods)
 
-pub verified def wFit(): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: SizeFit, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def wFit(): StyleMod = (s) -> MkBoxStyle { ..s, bsWidth: SizeFit }
 
-pub verified def hFit(): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: SizeFit, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def hFit(): StyleMod = (s) -> MkBoxStyle { ..s, bsHeight: SizeFit }
 
-pub verified def wFixed(px: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: SizeFixed(maxFloat(0.0, px)), bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def wFixed(px: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsWidth: SizeFixed(maxFloat(0.0, px)) }
 
-pub verified def hFixed(px: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: SizeFixed(maxFloat(0.0, px)), bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def hFixed(px: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsHeight: SizeFixed(maxFloat(0.0, px)) }
 
 pub verified def fixedSize(w: Float, h: Float): StyleMod = (s) -> hFixed(h)(wFixed(w)(s))
 
-pub verified def wGrow(weight: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: SizeGrow(maxFloat(0.001, weight)), bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def wGrow(weight: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsWidth: SizeGrow(maxFloat(0.001, weight)) }
 
-pub verified def hGrow(weight: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: SizeGrow(maxFloat(0.001, weight)), bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def hGrow(weight: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsHeight: SizeGrow(maxFloat(0.001, weight)) }
 
 pub verified def fillSpace(): StyleMod = (s) -> hGrow(1.0)(wGrow(1.0)(s))
 
-pub verified def wPct(pct01: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: SizePercent(clamp01(pct01)), bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def wPct(pct01: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsWidth: SizePercent(clamp01(pct01)) }
 
-pub verified def hPct(pct01: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: SizePercent(clamp01(pct01)), bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def hPct(pct01: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsHeight: SizePercent(clamp01(pct01)) }
 
-pub verified def minW(px: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: maxFloat(0.0, px), bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def minW(px: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsMinW: maxFloat(0.0, px) }
 
-pub verified def minH(px: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: maxFloat(0.0, px), bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def minH(px: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsMinH: maxFloat(0.0, px) }
 
-pub verified def maxH(px: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: maxFloat(0.0, px),
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def maxH(px: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsMaxH: maxFloat(0.0, px) }
 
-pub verified def maxW(px: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: maxFloat(0.0, px), bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def maxW(px: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsMaxW: maxFloat(0.0, px) }
 
 pub verified def padTRBL(t: Float, r: Float, b: Float, l: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: maxFloat(0.0, t), bsPadR: maxFloat(0.0, r), bsPadB: maxFloat(0.0, b), bsPadL: maxFloat(0.0, l), bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
+    ..s,
+    bsPadT: maxFloat(0.0, t),
+    bsPadR: maxFloat(0.0, r),
+    bsPadB: maxFloat(0.0, b),
+    bsPadL: maxFloat(0.0, l),
 }
 
 pub verified def padXY(px: Float, py: Float): StyleMod = padTRBL(py, px, py, px)
 pub verified def pad(p: Float): StyleMod = padTRBL(p, p, p, p)
 
-pub verified def gap(g: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: maxFloat(0.0, g),
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def gap(g: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsGap: maxFloat(0.0, g) }
 
-pub verified def alignX(ax: AlignItems): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: ax, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def alignX(ax: AlignItems): StyleMod = (s) -> MkBoxStyle { ..s, bsAlignX: ax }
 
-pub verified def alignY(ay: AlignItems): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: ay, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def alignY(ay: AlignItems): StyleMod = (s) -> MkBoxStyle { ..s, bsAlignY: ay }
 
 pub verified def centerContent(): StyleMod = (s) -> alignY(AlignMid)(alignX(AlignMid)(s))
 
 pub verified def bgGrad(topCol: Color, botCol: Color): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: topCol, bsFillBot: botCol,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
+    ..s,
+    bsFillTop: topCol,
+    bsFillBot: botCol,
 }
 
 pub verified def bg(col: Color): StyleMod = bgGrad(col, col)
 
 pub verified def border(width: Float, col: Color): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: col, bsBorderW: maxFloat(0.0, width), bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
+    ..s,
+    bsBorderCol: col,
+    bsBorderW: maxFloat(0.0, width),
 }
 
-pub verified def rounded(r: Float): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: maxFloat(0.0, r),
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: s.bsClip,
-}
+pub verified def rounded(r: Float): StyleMod = (s) -> MkBoxStyle { ..s, bsRadius: maxFloat(0.0, r) }
 
 pub verified def shadow(offsetY: Float, blur: Float, col: Color): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: col, bsShadowY: offsetY, bsShadowBlur: maxFloat(0.0, blur),
-    bsClip: s.bsClip,
+    ..s,
+    bsShadowCol: col,
+    bsShadowY: offsetY,
+    bsShadowBlur: maxFloat(0.0, blur),
 }
 
-pub verified def clipped(on: Bool): StyleMod = (s) -> MkBoxStyle {
-    bsWidth: s.bsWidth, bsHeight: s.bsHeight, bsMinW: s.bsMinW, bsMinH: s.bsMinH, bsMaxW: s.bsMaxW, bsMaxH: s.bsMaxH,
-    bsPadT: s.bsPadT, bsPadR: s.bsPadR, bsPadB: s.bsPadB, bsPadL: s.bsPadL, bsGap: s.bsGap,
-    bsAlignX: s.bsAlignX, bsAlignY: s.bsAlignY, bsFillTop: s.bsFillTop, bsFillBot: s.bsFillBot,
-    bsBorderCol: s.bsBorderCol, bsBorderW: s.bsBorderW, bsRadius: s.bsRadius,
-    bsShadowCol: s.bsShadowCol, bsShadowY: s.bsShadowY, bsShadowBlur: s.bsShadowBlur,
-    bsClip: on,
-}
+pub verified def clipped(on: Bool): StyleMod = (s) -> MkBoxStyle { ..s, bsClip: on }
 
 pub data Theme {
     MkTheme {
@@ -371,7 +242,7 @@ pub verified def themeDark(): Theme = MkTheme {
 }
 
 // ============================================================================
-// 2. Declarative `Element msg` AST & `Functor` Instance
+// 2. Declarative `Element msg` AST & `mapElement` Composition
 // ============================================================================
 
 pub data CanvasHit msg {
@@ -451,9 +322,8 @@ pub verified def mapElement(f: a -> b, el: Element a): Element b = match el {
     ElScroll(sid, sticky, st, child) -> ElScroll(sid, sticky, st, mapElement(f, child)),
 }
 
-instance Functor Element {
-    def fmap(el, f) = mapElement(f, el)
-}
+// Note: `Element msg` embeds pure deferred event callbacks (`String -> msg`, etc.),
+// so it provides pure `mapElement` rather than eager effect-polymorphic `std.control.Mappable`.
 
 // ============================================================================
 // 3. Ergonomic Widget & Container Constructors
