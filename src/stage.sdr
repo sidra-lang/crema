@@ -3,7 +3,8 @@
 // 2-Bone Analytic Inverse Kinematics, Procedural Curves/Ribbons, and Particle System.
 
 use std.option.{Option, Some, None}
-use std.list.{listLen, listAppend, listMap}
+use std.list.listAppend
+use std.control.{len, map}
 use crema.gfx.{
     Vec2, MkVec2, vec2, vAdd, vSub, vScale, vLen, vNorm, vLerp,
     Rect, Color, withAlpha, DrawList,
@@ -359,7 +360,7 @@ verified def catmullSubdivs(segs: Int, subdivsPerSeg: Int): Int
 }
 
 pub verified def sampleCatmullRom(pts: List Vec2, subdivsPerSeg: Int): List Vec2 = {
-    let n = listLen(pts);
+    let n = len(pts);
     if (n <= 2) pts
     else {
         let arr = arrayNew(n, vec2(0.0, 0.0));
@@ -420,7 +421,7 @@ pub verified def sampleCatmullRom(pts: List Vec2, subdivsPerSeg: Int): List Vec2
 }
 
 pub verified def buildTaperedPolygon(centerline: List Vec2, startHalfW: Float, endHalfW: Float): List Vec2 = {
-    let n = listLen(centerline);
+    let n = len(centerline);
     if (n < 2) Nil
     else {
         let arr = arrayNew(n, vec2(0.0, 0.0));
@@ -479,7 +480,7 @@ pub verified def drawCatmullTapered(
     strokeCol: Color,
     strokeW: Float
 ): Void = {
-    let n = listLen(pts);
+    let n = len(pts);
     if (n < 2) ()
     else {
         let arr = arrayNew(n, vec2(0.0, 0.0));

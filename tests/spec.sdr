@@ -5,7 +5,7 @@
 
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
-use std.list.listLen
+use std.control.len
 use std.map.mapNew
 use std.bytes.{bytesNew, bytesPushStr, bytesToString}
 use std.str.{intToStr, floatToStr}
@@ -64,7 +64,7 @@ def testGfxLayer(): Result Void String = {
     let fn = fontSans(14.0, 500);
     assertTrue("CJK wider than ASCII", measureTextWidth(fn, "布局") > measureTextWidth(fn, "ab"))?;
     let wrapped = wrapTextLines(fn, 75.0, "声明式布局引擎自动计算中英文混排折行与裁剪边界");
-    assertTrue("CJK paragraph wraps into >= 4 lines", listLen(wrapped) >= 4)?;
+    assertTrue("CJK paragraph wraps into >= 4 lines", len(wrapped) >= 4)?;
 
     let dl = drawListNew();
     drawClearBg(dl, c, c, c);
@@ -97,7 +97,7 @@ def testGfxLayer(): Result Void String = {
     assertTrue("truncateWithEllipsis maxW<=0 -> empty", truncateWithEllipsis(fn, 0.0, "Hello") == "")?;
     assertTrue("truncateWithEllipsis NaN budget -> abc...", truncateWithEllipsis(fn, 0.0 / 0.0, "abc") == "abc…")?;
     assertTrue("truncateWithEllipsis NaN fontSize -> abc...", truncateWithEllipsis(fontSans(0.0 / 0.0, 500), 20.0, "abc") == "abc…")?;
-    assertTrue("wrapTextLines empty -> 1 empty line", listLen(wrapTextLines(fn, 100.0, "")) == 1)?;
+    assertTrue("wrapTextLines empty -> 1 empty line", len(wrapTextLines(fn, 100.0, "")) == 1)?;
     // Astra P1 regression: 131,072-char wrapTextLines & truncateWithEllipsis in default dev mode
     let bigBuf = bytesNew();
     let bi = cell 0;
@@ -107,7 +107,7 @@ def testGfxLayer(): Result Void String = {
     };
     let bigTxt = bytesToString(bigBuf);
     let bigLines = wrapTextLines(fn, 10000000.0, bigTxt);
-    assertTrue("wrapTextLines(131072 ASCII) -> 1 line", listLen(bigLines) == 1)?;
+    assertTrue("wrapTextLines(131072 ASCII) -> 1 line", len(bigLines) == 1)?;
     assertTrue("truncateWithEllipsis(131072 ASCII) non-empty", strLen(truncateWithEllipsis(fn, 100.0, bigTxt)) > 0)?;
     drawEllipse(dl, 0.0, 0.0, 0.0, 10.0, c, 0, 0.0);
     drawPolygon(dl, [vec2(0.0, 0.0)], c, 0, 0.0);
@@ -158,7 +158,7 @@ def testUiLayoutAndFunctor(): Result Void String = {
         ufScrolls: mapNew(),
     };
     let out = renderUiRoot(tree, fctx, dl);
-    assertTrue("recorded 1 scroll zone with positive maxScroll", listLen(out.urScrolls) == 1)?;
+    assertTrue("recorded 1 scroll zone with positive maxScroll", len(out.urScrolls) == 1)?;
 
     // Click inside mapped child button -> produces WrappedSub(SubClicked(7))!
     let hitSub = hitTestUi(out.urHits, 130.0, 26.0);
@@ -350,7 +350,7 @@ def testWrapRowAlignmentAndRowOverflow(): Result Void String = {
     let wFont = fontSans(14.0, 400);
     let plainLines = wrapTextLines(wFont, 120.0, samplePara);
     let (withWLines, maxLW) = wrapTextLinesWithWidth(wFont, 120.0, samplePara);
-    assertTrue("wrapTextLinesWithWidth matches wrapTextLines count", listLen(plainLines) == listLen(withWLines))?;
+    assertTrue("wrapTextLinesWithWidth matches wrapTextLines count", len(plainLines) == len(withWLines))?;
     assertTrue("wrapTextLinesWithWidth reports positive maxLineW within kinsoku bound", maxLW > 0.0 && maxLW <= 120.0 + wFont.fsSize + 0.01)?;
 
     // 11. ElCol inside ElScroll skips offscreen children beyond viewport clip
@@ -411,8 +411,8 @@ def testStageLayer(): Result Void String = {
 
     // Curves & particles
     let spline = sampleCatmullRom([vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4);
-    assertTrue("Catmull-Rom subdivides 3 segments * 4 + 1 == 13 pts", listLen(spline) == 13)?;
-    assertTrue("Catmull-Rom <= 2 pts returns unchanged", listLen(sampleCatmullRom([vec2(0.0, 0.0), vec2(1.0, 1.0)], 4)) == 2)?;
+    assertTrue("Catmull-Rom subdivides 3 segments * 4 + 1 == 13 pts", len(spline) == 13)?;
+    assertTrue("Catmull-Rom <= 2 pts returns unchanged", len(sampleCatmullRom([vec2(0.0, 0.0), vec2(1.0, 1.0)], 4)) == 2)?;
     let bigSpline = sampleCatmullRom([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 0.0)], 1048577);
     let spCur = cell bigSpline;
     let spCnt = cell 0;
@@ -421,17 +421,17 @@ def testStageLayer(): Result Void String = {
         match @spCur { Cons(_, r) -> spCur <- r, Nil -> () }
     };
     assertTrue("Catmull-Rom 3 pts subdiv=1048577 -> 2097155 pts", @spCnt == 2097155)?;
-    assertTrue("buildTaperedPolygon < 2 pts -> Nil", listLen(buildTaperedPolygon([vec2(0.0, 0.0)], 2.0, 1.0)) == 0)?;
-    assertTrue("buildTaperedPolygon 3 pts -> 6 vertices", listLen(buildTaperedPolygon([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 5.0)], 4.0, 1.0)) == 6)?;
+    assertTrue("buildTaperedPolygon < 2 pts -> Nil", len(buildTaperedPolygon([vec2(0.0, 0.0)], 2.0, 1.0)) == 0)?;
+    assertTrue("buildTaperedPolygon 3 pts -> 6 vertices", len(buildTaperedPolygon([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 5.0)], 4.0, 1.0)) == 6)?;
 
     let burst = spawnBurst2D(MkBurstConfig {
         bcOrigin: vec2(0.0, 0.0), bcCount: 16, bcBaseAngleRad: 0.0, bcSpreadRad: 1.0,
         bcMinSpeed: 50.0, bcMaxSpeed: 100.0, bcMinRadius: 2.0, bcMaxRadius: 4.0,
         bcLifeSec: 0.4, bcDrag: 1.0, bcGravity: 100.0, bcColor: hexColor("#2563eb"), bcSeed: 7,
     });
-    assertTrue("spawnBurst2D count == 16", listLen(burst) == 16)?;
+    assertTrue("spawnBurst2D count == 16", len(burst) == 16)?;
     let decayed = stepParticles2D(stepParticles2D(stepParticles2D(stepParticles2D(stepParticles2D(stepParticles2D(burst, 0.1), 0.1), 0.1), 0.1), 0.1), 0.1);
-    assertTrue("particles expire cleanly after lifetime", listLen(decayed) == 0)?;
+    assertTrue("particles expire cleanly after lifetime", len(decayed) == 0)?;
     printLn("  [PASS] crema.stage: Camera2D inverse, Hit-Stop clock, 2-Bone IK (< 1e-5) & particles");
     Ok(())
 }
@@ -554,9 +554,9 @@ def testPerfUpgradesAndParity(): Result Void String = {
                 let (mc, mmw) = measureWrappedParagraph(fnSans, 110.0, s);
                 let (cmc, cmmw) = cachedMeasureWrappedParagraph(fnSans, 110.0, s);
                 let (clines, cmw) = cachedWrapTextLinesWithWidth(fnSans, 110.0, s);
-                assertTrue("measureWrappedParagraph lineCount parity", mc == listLen(lines) && cmc == mc)?;
+                assertTrue("measureWrappedParagraph lineCount parity", mc == len(lines) && cmc == mc)?;
                 assertTrue("measureWrappedParagraph maxLineW parity", absFloat(mmw - mw) < 0.0001 && absFloat(cmmw - mw) < 0.0001)?;
-                assertTrue("cachedWrapTextLinesWithWidth parity", listLen(clines) == listLen(lines) && absFloat(cmw - mw) < 0.0001)?;
+                assertTrue("cachedWrapTextLinesWithWidth parity", len(clines) == len(lines) && absFloat(cmw - mw) < 0.0001)?;
                 let w1 = measureTextWidth(fnMono, s);
                 let w2 = cachedMeasureTextWidth(fnMono, s);
                 let w3 = cachedMeasureTextWidth(fnMono, s);
@@ -703,7 +703,7 @@ def runParallelMeasureWorker(tid: Int): Bool = {
         let tr = truncateWithEllipsis(fn, 60.0, sample);
         let (lc, mw) = measureWrappedParagraph(fn, 80.0, sample);
         let (ls, lw) = wrapTextLinesWithWidth(fn, 80.0, sample);
-        if (w <= 0.0 || strLen(tr) == 0 || lc != listLen(ls) || absFloat(mw - lw) >= 0.0001) ok <- false else ();
+        if (w <= 0.0 || strLen(tr) == 0 || lc != len(ls) || absFloat(mw - lw) >= 0.0001) ok <- false else ();
         it <- k + 1
     };
     @ok

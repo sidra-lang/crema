@@ -5,7 +5,8 @@
 //   2. `arm64-apple-macosx14.0` Native Cocoa/Quartz2D App (`build/crema-studio`)
 
 use std.option.{Option, Some, None}
-use std.list.{listLen, listAppend, listMap, listRev}
+use std.list.{listAppend, listRev}
+use std.control.{len, map}
 use std.str.intToStr
 use crema.gfx.{
     Vec2, vec2, vAdd, vSub, vScale, vNorm, Rect, rect,
@@ -417,7 +418,7 @@ def renderStudioStage(
             vec2((shoulder.vx + reachedTip.vx) * 0.5 + 16.0, (shoulder.vy + reachedTip.vy) * 0.5 - 24.0),
             reachedTip
         ], 6);
-        let ribSamples = listMap(arcPts, (p) -> (p.vx, p.vy, if (st.smAnimActive) 9.5 else 4.0));
+        let ribSamples = map(arcPts, (p) -> (p.vx, p.vy, if (st.smAnimActive) 9.5 else 4.0));
         drawRibbon(
             dl,
             ribSamples,
@@ -448,7 +449,7 @@ def renderStudioStage(
         fontMono(11.0, 500),
         AlignRight,
         th.thMuted,
-        "2-Bone IK theta=" + intToStr(tipAngle) + " deg · Particles=" + intToStr(listLen(st.smParticles)) + (if (inHitStop) " · [HIT-STOP]" else "")
+        "2-Bone IK theta=" + intToStr(tipAngle) + " deg · Particles=" + intToStr(len(st.smParticles)) + (if (inHitStop) " · [HIT-STOP]" else "")
     );
 
     [
@@ -502,11 +503,11 @@ def viewStudio(_vp: Rect, st: StudioModel): Element StudioMsg = {
                     row([wGrow(1.0), alignY(AlignMid)], [
                         heading(th, 15.0, "Activity Log"),
                         growSpacer(),
-                        mutedText(th, 11.5, intToStr(listLen(st.smLogs)) + " entries")
+                        mutedText(th, 11.5, intToStr(len(st.smLogs)) + " entries")
                     ]),
                     scrollView("studio-logs", [fillSpace(), pad(8.0), bg(withAlpha(th.thSurfaceBot, 0.7)), border(0.8, th.thBorder), rounded(5.0)],
                         col([wGrow(1.0), gap(6.0)],
-                            listMap(listRev(st.smLogs), (entry) ->
+                            map(listRev(st.smLogs), (entry) ->
                                 paragraph(fontSans(12.5, 500), 18.0, th.thInk, entry)
                             )
                         )

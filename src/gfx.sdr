@@ -3,7 +3,8 @@
 // and portable 2D geometry primitives shared across `wasm-gc` (Web) and `native` (macOS/C) hosts.
 
 use std.option.{Option, Some, None}
-use std.list.{listLen, listRev, listAppend}
+use std.list.{listRev, listAppend}
+use std.control.len
 use std.map.{Map, mapNew, mapGet, mapInsert, mapClear}
 use std.conc.{AtomicInt, atomicNew, atomicCas, atomicStore}
 
@@ -1508,7 +1509,7 @@ verified def writePolygonWords(
     } else false
 
 pub verified def drawPolygon(dl: DrawList, pts: List Vec2, fillCol: Color, strokeCol: Color, strokeW: Float): Void = {
-    let n = listLen(pts);
+    let n = len(pts);
     if (n >= 2 && n <= 536870911) {
         let totalWords = 3 + n * 2;
         let arr = ensureWords(dl, totalWords);
@@ -1603,7 +1604,7 @@ verified def writeRibbonWords(
     } else false
 
 pub verified def drawRibbon(dl: DrawList, samples: List (Float, Float, Float), col: Color, baseAlpha: Float): Void = {
-    let n = listLen(samples);
+    let n = len(samples);
     if (n >= 2 && n <= 357913940) {
         let totalWords = 3 + n * 3;
         let arr = ensureWords(dl, totalWords);
