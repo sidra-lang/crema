@@ -1402,6 +1402,27 @@ verified def emitParaLines(
     }
 }
 
+verified def emitWrapLineItems(
+    items: List (MeasuredEl msg, Float, Float),
+    st: BoxStyle,
+    lineY: Float,
+    lh: Float,
+    curX: Float,
+    nextClip: Option Rect,
+    out: UiEmitOut msg
+): Void = match items {
+    Nil -> (),
+    Cons((cm, cw, mh), iRest) -> {
+        let ch = match st.bsAlignY {
+            AlignStretch -> lh,
+            _ -> if (measuredGrowY(cm) > 0.0) lh else minFloat(lh, mh),
+        };
+        let cy = lineY + alignOffset(st.bsAlignY, lh, ch);
+        emitMeasured(cm, rect(curX, cy, cw, ch), nextClip, out);
+        emitWrapLineItems(iRest, st, lineY, lh, curX + cw + st.bsGap, nextClip, out)
+    },
+}
+
 // Shrink priority for `ElRow` non-grow children:
 // 0 = soft text/paragraph (or transparent `SizeFit` box wrapping only tier-0 content)
 // 1 = protected (buttons, badges/containers with bg/border/minW, fixed/percent items)
@@ -1595,24 +1616,8 @@ verified def emitMeasured(
                     match @lCur {
                         Cons((lw, lh, lineItems), lRest) -> {
                             let lineY = @curY;
-                            let curX = cell (inner.rx + alignOffset(st.bsAlignX, inner.rw, lw));
-                            let iCur = cell lineItems;
-                            while (match @iCur { Nil -> false, _ -> true }) {
-                                match @iCur {
-                                    Cons((cm, cw, mh), iRest) -> {
-                                        let ch = match st.bsAlignY {
-                                            AlignStretch -> lh,
-                                            _ -> if (measuredGrowY(cm) > 0.0) lh else minFloat(lh, mh),
-                                        };
-                                        let cy = lineY + alignOffset(st.bsAlignY, lh, ch);
-                                        let cx = @curX;
-                                        emitMeasured(cm, rect(cx, cy, cw, ch), nextClip, out);
-                                        curX <- cx + cw + st.bsGap;
-                                        iCur <- iRest
-                                    },
-                                    Nil -> (),
-                                }
-                            };
+                            let startX = inner.rx + alignOffset(st.bsAlignX, inner.rw, lw);
+                            emitWrapLineItems(lineItems, st, lineY, lh, startX, nextClip, out);
                             curY <- lineY + lh + rowGap;
                             lCur <- lRest
                         },
