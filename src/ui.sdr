@@ -3,7 +3,8 @@
 // `mapElement` component composition, CJK paragraph wrapping, and automatic hitbox/IME collection.
 
 use std.option.{Option, Some, None}
-use std.list.{listLen, listRev, listAppend, listMap}
+use std.list.{listRev, listAppend}
+use std.control.{len, map}
 use std.vec.{Vec, vecNew, vecPush, vecLen, vecGet, vecClear, vecToList}
 use std.map.{Map, mapGet}
 use crema.gfx.{
@@ -296,7 +297,7 @@ pub verified def mapElement(f: a -> b, el: Element a): Element b = match el {
     ElTextInput(id, st, fn, tc, pc, fc, ph, val, onInp, mSub) ->
         ElTextInput(id, st, fn, tc, pc, fc, ph, val, (txt) -> f(onInp(txt)), match mSub { Some(m) -> Some(f(m)), None -> None }),
     ElCanvas(st, renderFn) ->
-        ElCanvas(st, (r, pt, dl) -> listMap(renderFn(r, pt, dl), (h) -> MkCanvasHit {
+        ElCanvas(st, (r, pt, dl) -> map(renderFn(r, pt, dl), (h) -> MkCanvasHit {
             chRect: h.chRect,
             chKey: h.chKey,
             chCursor: h.chCursor,
@@ -307,7 +308,7 @@ pub verified def mapElement(f: a -> b, el: Element a): Element b = match el {
             st,
             match mDrag { Some(df) -> Some((r, p, d) -> f(df(r, p, d))), None -> None },
             match mWheel { Some(wf) -> Some((r, p, dy) -> f(wf(r, p, dy))), None -> None },
-            (r, pt, hk, dl) -> listMap(renderFn(r, pt, hk, dl), (h) -> MkCanvasHit {
+            (r, pt, hk, dl) -> map(renderFn(r, pt, hk, dl), (h) -> MkCanvasHit {
                 chRect: h.chRect,
                 chKey: h.chKey,
                 chCursor: h.chCursor,
@@ -315,10 +316,10 @@ pub verified def mapElement(f: a -> b, el: Element a): Element b = match el {
             })
         ),
     ElBox(st, child) -> ElBox(st, mapElement(f, child)),
-    ElRow(st, children) -> ElRow(st, listMap(children, (c) -> mapElement(f, c))),
-    ElWrapRow(st, rg, children) -> ElWrapRow(st, rg, listMap(children, (c) -> mapElement(f, c))),
-    ElCol(st, children) -> ElCol(st, listMap(children, (c) -> mapElement(f, c))),
-    ElZStack(st, children) -> ElZStack(st, listMap(children, (c) -> mapElement(f, c))),
+    ElRow(st, children) -> ElRow(st, map(children, (c) -> mapElement(f, c))),
+    ElWrapRow(st, rg, children) -> ElWrapRow(st, rg, map(children, (c) -> mapElement(f, c))),
+    ElCol(st, children) -> ElCol(st, map(children, (c) -> mapElement(f, c))),
+    ElZStack(st, children) -> ElZStack(st, map(children, (c) -> mapElement(f, c))),
     ElScroll(sid, sticky, st, child) -> ElScroll(sid, sticky, st, mapElement(f, child)),
 }
 
@@ -923,10 +924,10 @@ verified def measuredOrigEl(m: MeasuredEl msg): Element msg = match m {
     MePara(_, _, fn, lh, col, txt, _, _, _) -> ElParagraph(fn, lh, col, txt),
     MeInteractive(_, _, _, id, norm, hov, cur, mMsg, child) -> ElInteractive(id, norm, hov, cur, mMsg, measuredOrigEl(child)),
     MeBox(_, _, _, st, child) -> ElBox(st, measuredOrigEl(child)),
-    MeRow(_, _, _, st, items, _, _, _, _, _, _) -> ElRow(st, listMap(items, (it) -> match it { (cm, _, _, _, _) -> measuredOrigEl(cm) })),
-    MeWrapRow(_, _, _, st, rg, items) -> ElWrapRow(st, rg, listMap(items, (it) -> match it { (cm, _, _) -> measuredOrigEl(cm) })),
-    MeCol(_, _, _, st, items, _, _) -> ElCol(st, listMap(items, (it) -> match it { (cm, _, _, _) -> measuredOrigEl(cm) })),
-    MeZStack(_, _, _, st, items) -> ElZStack(st, listMap(items, (it) -> match it { (cm, _, _) -> measuredOrigEl(cm) })),
+    MeRow(_, _, _, st, items, _, _, _, _, _, _) -> ElRow(st, map(items, (it) -> match it { (cm, _, _, _, _) -> measuredOrigEl(cm) })),
+    MeWrapRow(_, _, _, st, rg, items) -> ElWrapRow(st, rg, map(items, (it) -> match it { (cm, _, _) -> measuredOrigEl(cm) })),
+    MeCol(_, _, _, st, items, _, _) -> ElCol(st, map(items, (it) -> match it { (cm, _, _, _) -> measuredOrigEl(cm) })),
+    MeZStack(_, _, _, st, items) -> ElZStack(st, map(items, (it) -> match it { (cm, _, _) -> measuredOrigEl(cm) })),
     MeScroll(_, _, _, sid, sticky, st, child, _) -> ElScroll(sid, sticky, st, measuredOrigEl(child)),
 }
 
@@ -1105,7 +1106,7 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
                 let iw = innerAvailW(st, availW);
                 let ih = innerAvailH(st, availH);
                 let nonEmpty = filterVisible(children);
-                let count = listLen(nonEmpty);
+                let count = len(nonEmpty);
                 let totalGaps = if (count > 1) intToFloat(count - 1) * st.bsGap else 0.0;
                 let sumW = cell 0.0;
                 let softSum = cell 0.0;
@@ -1155,7 +1156,7 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
                 let iw = maxFloat(1.0, innerAvailW(st, availW));
                 let ih = innerAvailH(st, availH);
                 let nonEmpty = filterVisible(children);
-                if (listLen(nonEmpty) == 0) {
+                if (len(nonEmpty) == 0) {
                     MeWrapRow(
                         resolveIntrinsicAxis(st.bsWidth, st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
                         resolveIntrinsicAxis(st.bsHeight, st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
@@ -1214,7 +1215,7 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
                 let iw = innerAvailW(st, availW);
                 let ih = innerAvailH(st, availH);
                 let nonEmpty = filterVisible(children);
-                let count = listLen(nonEmpty);
+                let count = len(nonEmpty);
                 let totalGaps = if (count > 1) intToFloat(count - 1) * st.bsGap else 0.0;
                 let maxW = cell 0.0;
                 let sumH = cell 0.0;
@@ -1401,6 +1402,27 @@ verified def emitParaLines(
     }
 }
 
+verified def emitWrapLineItems(
+    items: List (MeasuredEl msg, Float, Float),
+    st: BoxStyle,
+    lineY: Float,
+    lh: Float,
+    curX: Float,
+    nextClip: Option Rect,
+    out: UiEmitOut msg
+): Void = match items {
+    Nil -> (),
+    Cons((cm, cw, mh), iRest) -> {
+        let ch = match st.bsAlignY {
+            AlignStretch -> lh,
+            _ -> if (measuredGrowY(cm) > 0.0) lh else minFloat(lh, mh),
+        };
+        let cy = lineY + alignOffset(st.bsAlignY, lh, ch);
+        emitMeasured(cm, rect(curX, cy, cw, ch), nextClip, out);
+        emitWrapLineItems(iRest, st, lineY, lh, curX + cw + st.bsGap, nextClip, out)
+    },
+}
+
 // Shrink priority for `ElRow` non-grow children:
 // 0 = soft text/paragraph (or transparent `SizeFit` box wrapping only tier-0 content)
 // 1 = protected (buttons, badges/containers with bg/border/minW, fixed/percent items)
@@ -1486,7 +1508,7 @@ verified def emitMeasured(
             } else ();
             if (st.bsClip) pushClip(out.uoDl, inner) else ();
             let nextClip = if (st.bsClip) clipHitRect(inner, mClip) else mClip;
-            let n = listLen(metas);
+            let n = len(metas);
             if (n > 0) {
                 let totalGaps = if (n > 1) intToFloat(n - 1) * st.bsGap else 0.0;
                 let usedW = if (gTotal > 0.0 && remW > 0.0) inner.rw else minFloat(inner.rw, nonGrowSum + totalGaps);
@@ -1594,24 +1616,8 @@ verified def emitMeasured(
                     match @lCur {
                         Cons((lw, lh, lineItems), lRest) -> {
                             let lineY = @curY;
-                            let curX = cell (inner.rx + alignOffset(st.bsAlignX, inner.rw, lw));
-                            let iCur = cell lineItems;
-                            while (match @iCur { Nil -> false, _ -> true }) {
-                                match @iCur {
-                                    Cons((cm, cw, mh), iRest) -> {
-                                        let ch = match st.bsAlignY {
-                                            AlignStretch -> lh,
-                                            _ -> if (measuredGrowY(cm) > 0.0) lh else minFloat(lh, mh),
-                                        };
-                                        let cy = lineY + alignOffset(st.bsAlignY, lh, ch);
-                                        let cx = @curX;
-                                        emitMeasured(cm, rect(cx, cy, cw, ch), nextClip, out);
-                                        curX <- cx + cw + st.bsGap;
-                                        iCur <- iRest
-                                    },
-                                    Nil -> (),
-                                }
-                            };
+                            let startX = inner.rx + alignOffset(st.bsAlignX, inner.rw, lw);
+                            emitWrapLineItems(lineItems, st, lineY, lh, startX, nextClip, out);
                             curY <- lineY + lh + rowGap;
                             lCur <- lRest
                         },
@@ -1638,7 +1644,7 @@ verified def emitMeasured(
             } else ();
             if (st.bsClip) pushClip(out.uoDl, inner) else ();
             let nextClip = if (st.bsClip) clipHitRect(inner, mClip) else mClip;
-            let n = listLen(items);
+            let n = len(items);
             if (n > 0) {
                 let totalGaps = if (n > 1) intToFloat(n - 1) * st.bsGap else 0.0;
                 let remH = maxFloat(0.0, inner.rh - fixedSum - totalGaps);
@@ -1916,7 +1922,7 @@ verified def emitMeasured(
             let innerW = bounds.rw - st.bsPadL - st.bsPadR;
             let innerH = bounds.rh - st.bsPadT - st.bsPadB;
             let vis = filterVisible(children);
-            let n = listLen(vis);
+            let n = len(vis);
             if (n == 0) {
                 emitMeasured(MeRow(0.0, 0.0, innerW, st, Nil, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0), bounds, mClip, out)
             } else {

@@ -23,9 +23,6 @@
 #include <string.h>
 
 // Sidra runtime & exported Crema entry points (note trailing `void *fv` closure param!)
-extern void gc_init_with_stack(int64_t heap_words, void *stack_anchor);
-extern void gc_enable_generational(void);
-extern void *gc_alloc_atomic(int64_t bytes);
 extern void __sidra_crema_boot(void);
 extern void crema_init(double w, double h, void *fv);
 extern uint8_t crema_step_frame(double dt_ms, double w, double h, void *fv);
@@ -33,18 +30,7 @@ extern void crema_pointer_move(double x, double y, void *fv);
 extern void crema_pointer_click(double x, double y, void *fv);
 extern void crema_pointer_drag(double sx, double sy, double cx, double cy, double dx, double dy, void *fv);
 extern void crema_scroll_wheel(double x, double y, double dy, void *fv);
-extern void crema_key_down(const void *key, void *fv);
-
-// Allocate a Sidra GC String (`{ int64_t byte_len; char utf8[len + 1]; }`) from explicit byte slice (preserves embedded NUL).
-static const void *sdr_dup_bytes(const char *src, size_t len) {
-    if (!src) len = 0;
-    char *dst = (char *)gc_alloc_atomic((int64_t)(8 + len + 1));
-    int64_t slen = (int64_t)len;
-    memcpy(dst, &slen, 8);
-    if (len > 0) memcpy(dst + 8, src, len);
-    dst[8 + len] = '\0';
-    return (const void *)dst;
-}
+extern void crema_key_down(const char *key, void *fv);
 
 // Lossy UTF-8 decoder following WHATWG Encoding Standard maximal-subpart replacement (matching Web TextDecoder).
 static NSString *ns_from_utf8_lossy(const uint8_t *bytes, size_t len) {
@@ -3291,9 +3277,9 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
 - (void)keyDown:(NSEvent *)ev {
     NSString *chars = ev.charactersIgnoringModifiers;
     if (chars.length > 0) {
-        NSData *utf8 = [chars dataUsingEncoding:NSUTF8StringEncoding];
-        if (utf8 && utf8.length > 0) {
-            crema_key_down(sdr_dup_bytes((const char *)utf8.bytes, utf8.length), NULL);
+        const char *utf8 = [chars UTF8String];
+        if (utf8 && utf8[0] != '\0') {
+            crema_key_down(utf8, NULL);
         }
     }
 }
@@ -3315,9 +3301,6 @@ static void crema_render_quartz2d(CGContextRef cg, CGFloat viewW, CGFloat viewH)
 // ============================================================================
 
 int main(int argc, const char *argv[]) {
-    uint64_t stack_anchor = 0;
-    gc_init_with_stack(131072, &stack_anchor);
-    gc_enable_generational();
     __sidra_crema_boot();
 
     BOOL headlessSmoke = NO;
