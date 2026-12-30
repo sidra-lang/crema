@@ -476,6 +476,41 @@ verified def catmullCoord(a: Float, b: Float, c: Float, d: Float, t: Float): Flo
     0.5 * (a + b * t + c * t2 + d * t3)
 }
 
+verified def fillCatmullSegment(
+    cxArr: MutArray Float,
+    cyArr: MutArray Float,
+    sampleCount: Int,
+    outStart: Int,
+    stepCount: Int,
+    invSubs: Float,
+    ax: Float, bx: Float, cx: Float, dx: Float,
+    ay: Float, by: Float, cy: Float, dy: Float
+): Int
+    requires sampleCount >= 0
+    requires arrayLen(cxArr) == sampleCount
+    requires arrayLen(cyArr) == sampleCount
+    requires 0 <= outStart && outStart <= sampleCount
+    requires 0 <= stepCount && stepCount <= 268435456
+    ensures r -> 0 <= r && r <= sampleCount
+= {
+    let remaining = sampleCount - outStart;
+    let count = if (stepCount < remaining) stepCount else remaining;
+    let stepIdx = cell 0;
+    while (@stepIdx < count)
+        invariant 0 <= @stepIdx && @stepIdx <= count
+        invariant arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount
+        decreases count - @stepIdx
+    {
+        let st = @stepIdx;
+        let oi = outStart + st;
+        let t = intToFloat(st) * invSubs;
+        arraySet(cxArr, oi, catmullCoord(ax, bx, cx, dx, t));
+        arraySet(cyArr, oi, catmullCoord(ay, by, cy, dy, t));
+        stepIdx <- st + 1
+    };
+    outStart + count
+}
+
 pub verified def drawCatmullTapered(
     dl: DrawList,
     pts: List Vec2,
@@ -524,7 +559,7 @@ pub verified def drawCatmullTapered(
                 let outIdx = cell 0;
                 let seg = cell 0;
                 while (@seg < n - 1)
-                    invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n && @outIdx >= 0 && @outIdx <= sampleCount
+                    invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && @outIdx >= 0 && @outIdx <= sampleCount
                 {
                     let s = @seg;
                     let p0 = vecNthClamped(arr, s - 1);
@@ -539,21 +574,11 @@ pub verified def drawCatmullTapered(
                     let by = 0.0 - p0.vy + p2.vy;
                     let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
                     let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
-                    let stepIdx = cell 0;
-                    let maxStep = if (s == n - 2) subs else subs - 1;
-                    while (@stepIdx <= maxStep)
-                        invariant 0 <= @stepIdx && @stepIdx <= maxStep + 1 && @outIdx >= 0 && @outIdx <= sampleCount
-                    {
-                        let st = @stepIdx;
-                        let oi = @outIdx;
-                        if (oi < sampleCount) {
-                            let t = intToFloat(st) * invSubs;
-                            arraySet(cxArr, oi, catmullCoord(ax, bx, cx, dx, t));
-                            arraySet(cyArr, oi, catmullCoord(ay, by, cy, dy, t));
-                            outIdx <- oi + 1
-                        } else ();
-                        stepIdx <- st + 1
-                    };
+                    let stepCount = if (s == n - 2) subs + 1 else subs;
+                    outIdx <- fillCatmullSegment(
+                        cxArr, cyArr, sampleCount, @outIdx, stepCount, invSubs,
+                        ax, bx, cx, dx, ay, by, cy, dy
+                    );
                     seg <- s + 1
                 }
             };
