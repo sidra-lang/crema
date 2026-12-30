@@ -470,6 +470,12 @@ pub verified def buildTaperedPolygon(centerline: List Vec2, startHalfW: Float, e
 }
 
 /// Fused zero-list Catmull-Rom + tapered polygon emission directly into `DrawList`.
+verified def catmullCoord(a: Float, b: Float, c: Float, d: Float, t: Float): Float = {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * (a + b * t + c * t2 + d * t3)
+}
+
 pub verified def drawCatmullTapered(
     dl: DrawList,
     pts: List Vec2,
@@ -542,10 +548,8 @@ pub verified def drawCatmullTapered(
                         let oi = @outIdx;
                         if (oi < sampleCount) {
                             let t = intToFloat(st) * invSubs;
-                            let t2 = t * t;
-                            let t3 = t2 * t;
-                            arraySet(cxArr, oi, 0.5 * (ax + bx * t + cx * t2 + dx * t3));
-                            arraySet(cyArr, oi, 0.5 * (ay + by * t + cy * t2 + dy * t3));
+                            arraySet(cxArr, oi, catmullCoord(ax, bx, cx, dx, t));
+                            arraySet(cyArr, oi, catmullCoord(ay, by, cy, dy, t));
                             outIdx <- oi + 1
                         } else ();
                         stepIdx <- st + 1
