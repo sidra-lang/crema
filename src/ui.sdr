@@ -93,20 +93,13 @@ pub verified def defaultBoxStyle(): BoxStyle = MkBoxStyle {
   bsClip: false,
 }
 
-pub verified def applyStylesFrom(base: BoxStyle, mods: List StyleMod): BoxStyle = {
-  let cur = cell mods;
-  let st = cell base;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
-      Cons(fn, rest) -> {
-        st <- fn(@st);
-        cur <- rest
-      },
-      Nil -> (),
+pub verified def applyStylesFrom(base: BoxStyle, mods: List StyleMod): BoxStyle =
+  for (cur = mods, st = base) {
+    match cur {
+      Cons(fn, rest) -> continue(rest, fn(st)),
+      Nil -> st,
     }
-  };
-  @st
-}
+  }
 
 pub verified def applyStyles(mods: List StyleMod): BoxStyle =
   applyStylesFrom(defaultBoxStyle(), mods)
@@ -716,30 +709,23 @@ verified def innerAvailH(st: BoxStyle, availH: Float): Float = {
 }
 
 verified def filterVisible(xs: List (Element msg)): List (Element msg) = {
-  let scan = cell xs;
-  let hasEmpty = cell false;
-  while (match @scan { Nil -> false, _ -> !(@hasEmpty) }) {
-    match @scan {
-      Cons(ElEmpty, _) -> hasEmpty <- true,
-      Cons(_, r) -> scan <- r,
-      Nil -> (),
+  let hasEmpty = for (scan = xs) {
+    match scan {
+      Cons(ElEmpty, _) -> true,
+      Cons(_, r) -> continue(r),
+      Nil -> false,
     }
   };
-  if (!(@hasEmpty)) xs
+  if (!hasEmpty) xs
   else {
-    let outRev: Cell (List (Element msg)) = cell Nil;
-    let cur = cell xs;
-    while (match @cur { Nil -> false, _ -> true }) {
-      match @cur {
-        Cons(ElEmpty, r) -> cur <- r,
-        Cons(el, r) -> {
-          outRev <- Cons(el, @outRev);
-          cur <- r
-        },
-        Nil -> (),
+    let outRev = for (acc: List (Element msg) = Nil, cur = xs) {
+      match cur {
+        Cons(ElEmpty, r) -> continue(acc, r),
+        Cons(el, r) -> continue(Cons(el, acc), r),
+        Nil -> acc,
       }
     };
-    listRev(@outRev)
+    listRev(outRev)
   }
 }
 
@@ -797,18 +783,13 @@ verified def rowShrinkTier(el: Element msg): Int =
     ElCol(bst, children) ->
       if (!isTransparentFitStyle(bst)) 1
       else {
-        let cur = cell filterVisible(children);
-        let allSoft = cell true;
-        while (match @cur { Nil -> false, _ -> @allSoft }) {
-          match @cur {
-            Cons(c, r) -> {
-              if (!isSoftTextLeaf(c)) allSoft <- false else ();
-              cur <- r
-            },
-            Nil -> (),
+        let allSoft = for (cur = filterVisible(children)) {
+          match cur {
+            Cons(c, r) -> if (!isSoftTextLeaf(c)) false else continue(r),
+            Nil -> true,
           }
         };
-        if (@allSoft) 0 else 1
+        if (allSoft) 0 else 1
       },
     _ -> 1,
   }
@@ -853,34 +834,23 @@ verified def measureRowMaxH(
   remW: Float,
   gTotal: Float
 ): Float = {
-  let maxH = cell 0.0;
-  let cEl = cell vis;
-  let cM = cell metas;
-  while (match @cEl { Nil -> false, _ -> true }) {
-    match @cEl {
-      Cons(c, rEl) -> {
-        cEl <- rEl;
-        match @cM {
-          Cons((mw, mh, gx, tier), rM) -> {
-            cM <- rM;
-            let allocW =
-              if (gx > 0.0) remW * (gx / gTotal)
-              else if (tier == 0) mw * softScale
-              else if (tier == 1) mw * fitScale
-              else mw * fixedScale;
-            let effH =
-              if (allocW < mw - 0.5 || (gx > 0.0 && allocW != mw))
-                measureShrunkRowChildH(c, maxFloat(0.0, allocW), mh)
-              else mh;
-            if (effH > @maxH) maxH <- effH else ()
-          },
-          Nil -> (),
-        }
+  for (maxH = 0.0, cEl = vis, cM = metas) {
+    match (cEl, cM) {
+      (Cons(c, rEl), Cons((mw, mh, gx, tier), rM)) -> {
+        let allocW =
+          if (gx > 0.0) remW * (gx / gTotal)
+          else if (tier == 0) mw * softScale
+          else if (tier == 1) mw * fitScale
+          else mw * fixedScale;
+        let effH =
+          if (allocW < mw - 0.5 || (gx > 0.0 && allocW != mw))
+            measureShrunkRowChildH(c, maxFloat(0.0, allocW), mh)
+          else mh;
+        continue(if (effH > maxH) effH else maxH, rEl, rM)
       },
-      Nil -> (),
+      _ -> maxH,
     }
-  };
-  @maxH
+  }
 }
 
 verified def isKnownAxis(sz: AxisSize): Bool = match sz {
@@ -980,12 +950,9 @@ verified def measureRowMaxHMeasured(
   remW: Float,
   gTotal: Float
 ): Float = {
-  let maxH = cell 0.0;
-  let cM = cell metas;
-  while (match @cM { Nil -> false, _ -> true }) {
-    match @cM {
+  for (maxH = 0.0, cM = metas) {
+    match cM {
       Cons((cm, mw, mh, gx, tier), rM) -> {
-        cM <- rM;
         let allocW =
           if (gx > 0.0) remW * (gx / gTotal)
           else if (tier == 0) mw * softScale
@@ -995,12 +962,11 @@ verified def measureRowMaxHMeasured(
           if (allocW < mw - 0.5 || (gx > 0.0 && allocW != mw))
             measureShrunkMeasuredChildH(cm, maxFloat(0.0, allocW), mh)
           else mh;
-        if (effH > @maxH) maxH <- effH else ()
+        continue(if (effH > maxH) effH else maxH, rM)
       },
-      Nil -> (),
+      Nil -> maxH,
     }
-  };
-  @maxH
+  }
 }
 
 verified def canShortCircuitMeasure(st: BoxStyle, needW: Bool, needH: Bool): Bool =
@@ -1108,39 +1074,30 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
         let nonEmpty = filterVisible(children);
         let count = len(nonEmpty);
         let totalGaps = if (count > 1) intToFloat(count - 1) * st.bsGap else 0.0;
-        let sumW = cell 0.0;
-        let softSum = cell 0.0;
-        let fitSum = cell 0.0;
-        let fixedSum = cell 0.0;
-        let growSum = cell 0.0;
-        let measuredRev: Cell (List (MeasuredEl msg, Float, Float, Float, Int)) = cell Nil;
-        let cur = cell nonEmpty;
-        while (match @cur { Nil -> false, _ -> true }) {
-          match @cur {
-            Cons(c, r) -> {
-              let cNeedH = (needH && !isKnownAxis(st.bsHeight)) || !isStretchOrGrowY(st, c);
-              let cm = measureTreeAxes(c, iw, ih, true, cNeedH);
-              let (cw, ch) = measuredDims(cm);
-              let gx = elementGrowX(c);
-              let tier = if (gx > 0.0) 3 else rowShrinkTier(c);
-              sumW <- @sumW + cw;
-              if (gx > 0.0) growSum <- @growSum + gx
-              else if (tier == 0) softSum <- @softSum + cw
-              else if (tier == 1) fitSum <- @fitSum + cw
-              else fixedSum <- @fixedSum + cw;
-              measuredRev <- Cons((cm, cw, ch, gx, tier), @measuredRev);
-              cur <- r
-            },
-            Nil -> (),
-          }
-        };
-        let metas = listRev(@measuredRev);
-        let gTotal = @growSum;
-        let nonGrowSum = @softSum + @fitSum + @fixedSum;
-        let (softScale, fitScale, fixedScale, remW) = computeRowScales(@softSum, @fitSum, @fixedSum, totalGaps, iw);
+        let (sumW, softSum, fitSum, fixedSum, gTotal, measuredRev) =
+          for (sumW = 0.0, softSum = 0.0, fitSum = 0.0, fixedSum = 0.0, growSum = 0.0, acc: List (MeasuredEl msg, Float, Float, Float, Int) = Nil, cur = nonEmpty) {
+            match cur {
+              Cons(c, r) -> {
+                let cNeedH = (needH && !isKnownAxis(st.bsHeight)) || !isStretchOrGrowY(st, c);
+                let cm = measureTreeAxes(c, iw, ih, true, cNeedH);
+                let (cw, ch) = measuredDims(cm);
+                let gx = elementGrowX(c);
+                let tier = if (gx > 0.0) 3 else rowShrinkTier(c);
+                let nGrow = if (gx > 0.0) growSum + gx else growSum;
+                let nSoft = if (gx <= 0.0 && tier == 0) softSum + cw else softSum;
+                let nFit = if (gx <= 0.0 && tier == 1) fitSum + cw else fitSum;
+                let nFixed = if (gx <= 0.0 && tier != 0 && tier != 1) fixedSum + cw else fixedSum;
+                continue(sumW + cw, nSoft, nFit, nFixed, nGrow, Cons((cm, cw, ch, gx, tier), acc), r)
+              },
+              Nil -> (sumW, softSum, fitSum, fixedSum, growSum, acc),
+            }
+          };
+        let metas = listRev(measuredRev);
+        let nonGrowSum = softSum + fitSum + fixedSum;
+        let (softScale, fitScale, fixedScale, remW) = computeRowScales(softSum, fitSum, fixedSum, totalGaps, iw);
         let maxH = if (needH && !isKnownAxis(st.bsHeight)) measureRowMaxHMeasured(metas, softScale, fitScale, fixedScale, remW, gTotal) else 0.0;
         MeRow(
-          resolveIntrinsicAxis(st.bsWidth, @sumW + totalGaps + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+          resolveIntrinsicAxis(st.bsWidth, sumW + totalGaps + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
           resolveIntrinsicAxis(st.bsHeight, maxH + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
           iw, st, metas, softScale, fitScale, fixedScale, remW, gTotal, nonGrowSum
         )
@@ -1163,44 +1120,30 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
             iw, st, rowGap, Nil
           )
         } else {
-          let lineW = cell 0.0;
-          let lineH = cell 0.0;
-          let lineHasItem = cell false;
-          let maxLineW = cell 0.0;
-          let totalH = cell 0.0;
-          let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
-          let cur = cell nonEmpty;
-          while (match @cur { Nil -> false, _ -> true }) {
-            match @cur {
-              Cons(c, r) -> {
-                let cm = measureTreeAxes(c, iw, ih, true, true);
-                let (cw0, ch) = measuredDims(cm);
-                let cw = minFloat(iw, cw0);
-                itemsRev <- Cons((cm, cw, ch), @itemsRev);
-                let lw = @lineW;
-                let lh = @lineH;
-                if (@lineHasItem && lw + st.bsGap + cw > iw) {
-                  if (lw > @maxLineW) maxLineW <- lw else ();
-                  totalH <- @totalH + lh + rowGap;
-                  lineW <- cw;
-                  lineH <- ch;
-                  lineHasItem <- true
-                } else {
-                  lineW <- if (@lineHasItem) lw + st.bsGap + cw else cw;
-                  if (ch > lh) lineH <- ch else ();
-                  lineHasItem <- true
-                };
-                cur <- r
-              },
-              Nil -> (),
-            }
-          };
-          if (@lineW > @maxLineW) maxLineW <- @lineW else ();
-          let finalH = @totalH + @lineH;
+          let (maxLineW, finalH, itemsRev) =
+            for (lineW = 0.0, lineH = 0.0, lineHasItem = false, maxLineW = 0.0, totalH = 0.0, itemsRev: List (MeasuredEl msg, Float, Float) = Nil, cur = nonEmpty) {
+              match cur {
+                Cons(c, r) -> {
+                  let cm = measureTreeAxes(c, iw, ih, true, true);
+                  let (cw0, ch) = measuredDims(cm);
+                  let cw = minFloat(iw, cw0);
+                  let nextItems = Cons((cm, cw, ch), itemsRev);
+                  if (lineHasItem && lineW + st.bsGap + cw > iw) {
+                    let nMax = if (lineW > maxLineW) lineW else maxLineW;
+                    continue(cw, ch, true, nMax, totalH + lineH + rowGap, nextItems, r)
+                  } else {
+                    let nLw = if (lineHasItem) lineW + st.bsGap + cw else cw;
+                    let nLh = if (ch > lineH) ch else lineH;
+                    continue(nLw, nLh, true, maxLineW, totalH, nextItems, r)
+                  }
+                },
+                Nil -> (if (lineW > maxLineW) lineW else maxLineW, totalH + lineH, itemsRev),
+              }
+            };
           MeWrapRow(
-            resolveIntrinsicAxis(st.bsWidth, @maxLineW + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+            resolveIntrinsicAxis(st.bsWidth, maxLineW + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
             resolveIntrinsicAxis(st.bsHeight, finalH + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-            iw, st, rowGap, listRev(@itemsRev)
+            iw, st, rowGap, listRev(itemsRev)
           )
         }
       },
@@ -1217,36 +1160,29 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
         let nonEmpty = filterVisible(children);
         let count = len(nonEmpty);
         let totalGaps = if (count > 1) intToFloat(count - 1) * st.bsGap else 0.0;
-        let maxW = cell 0.0;
-        let sumH = cell 0.0;
-        let fixedSum = cell 0.0;
-        let growSum = cell 0.0;
-        let itemsRev: Cell (List (MeasuredEl msg, Float, Float, Float)) = cell Nil;
         let colNeedsChildW = needW && !isKnownAxis(st.bsWidth);
         let colNeedsChildH = needH && !isKnownAxis(st.bsHeight);
-        let cur = cell nonEmpty;
-        while (match @cur { Nil -> false, _ -> true }) {
-          match @cur {
-            Cons(c, r) -> {
-              let gy = elementGrowY(c);
-              let cNeedW = colNeedsChildW || !isStretchOrGrowX(st, c);
-              let cNeedH = colNeedsChildH || gy <= 0.0;
-              let cm = measureTreeAxes(c, iw, ih, cNeedW, cNeedH);
-              let (cw, ch) = measuredDims(cm);
-              if (cw > @maxW) maxW <- cw else ();
-              sumH <- @sumH + ch;
-              if (gy > 0.0) growSum <- @growSum + gy
-              else fixedSum <- @fixedSum + ch;
-              itemsRev <- Cons((cm, cw, ch, gy), @itemsRev);
-              cur <- r
-            },
-            Nil -> (),
-          }
-        };
+        let (maxW, sumH, fixedSum, growSum, itemsRev) =
+          for (maxW = 0.0, sumH = 0.0, fixedSum = 0.0, growSum = 0.0, itemsRev: List (MeasuredEl msg, Float, Float, Float) = Nil, cur = nonEmpty) {
+            match cur {
+              Cons(c, r) -> {
+                let gy = elementGrowY(c);
+                let cNeedW = colNeedsChildW || !isStretchOrGrowX(st, c);
+                let cNeedH = colNeedsChildH || gy <= 0.0;
+                let cm = measureTreeAxes(c, iw, ih, cNeedW, cNeedH);
+                let (cw, ch) = measuredDims(cm);
+                let nMaxW = if (cw > maxW) cw else maxW;
+                let nGrow = if (gy > 0.0) growSum + gy else growSum;
+                let nFixed = if (gy > 0.0) fixedSum else fixedSum + ch;
+                continue(nMaxW, sumH + ch, nFixed, nGrow, Cons((cm, cw, ch, gy), itemsRev), r)
+              },
+              Nil -> (maxW, sumH, fixedSum, growSum, itemsRev),
+            }
+          };
         MeCol(
-          resolveIntrinsicAxis(st.bsWidth, @maxW + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-          resolveIntrinsicAxis(st.bsHeight, @sumH + totalGaps + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-          iw, st, listRev(@itemsRev), @fixedSum, @growSum
+          resolveIntrinsicAxis(st.bsWidth, maxW + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+          resolveIntrinsicAxis(st.bsHeight, sumH + totalGaps + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
+          iw, st, listRev(itemsRev), fixedSum, growSum
         )
       },
     ElZStack(st, children) ->
@@ -1259,29 +1195,23 @@ verified def measureTreeAxes(el: Element msg, availW: Float, availH: Float, need
       } else {
         let iw = innerAvailW(st, availW);
         let ih = innerAvailH(st, availH);
-        let maxW = cell 0.0;
-        let maxH = cell 0.0;
-        let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
-        let cur = cell filterVisible(children);
-        while (match @cur { Nil -> false, _ -> true }) {
-          match @cur {
-            Cons(c, r) -> {
-              let cNeedW = (needW && !isKnownAxis(st.bsWidth)) || elementGrowX(c) <= 0.0;
-              let cNeedH = (needH && !isKnownAxis(st.bsHeight)) || elementGrowY(c) <= 0.0;
-              let cm = measureTreeAxes(c, iw, ih, cNeedW, cNeedH);
-              let (cw, ch) = measuredDims(cm);
-              if (cw > @maxW) maxW <- cw else ();
-              if (ch > @maxH) maxH <- ch else ();
-              itemsRev <- Cons((cm, cw, ch), @itemsRev);
-              cur <- r
-            },
-            Nil -> (),
-          }
-        };
+        let (maxW, maxH, itemsRev) =
+          for (maxW = 0.0, maxH = 0.0, itemsRev: List (MeasuredEl msg, Float, Float) = Nil, cur = filterVisible(children)) {
+            match cur {
+              Cons(c, r) -> {
+                let cNeedW = (needW && !isKnownAxis(st.bsWidth)) || elementGrowX(c) <= 0.0;
+                let cNeedH = (needH && !isKnownAxis(st.bsHeight)) || elementGrowY(c) <= 0.0;
+                let cm = measureTreeAxes(c, iw, ih, cNeedW, cNeedH);
+                let (cw, ch) = measuredDims(cm);
+                continue(if (cw > maxW) cw else maxW, if (ch > maxH) ch else maxH, Cons((cm, cw, ch), itemsRev), r)
+              },
+              Nil -> (maxW, maxH, itemsRev),
+            }
+          };
         MeZStack(
-          resolveIntrinsicAxis(st.bsWidth, @maxW + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
-          resolveIntrinsicAxis(st.bsHeight, @maxH + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
-          iw, st, listRev(@itemsRev)
+          resolveIntrinsicAxis(st.bsWidth, maxW + st.bsPadL + st.bsPadR, availW, st.bsMinW, st.bsMaxW),
+          resolveIntrinsicAxis(st.bsHeight, maxH + st.bsPadT + st.bsPadB, availH, st.bsMinH, st.bsMaxH),
+          iw, st, listRev(itemsRev)
         )
       },
     ElScroll(sid, sticky, st, child) ->
@@ -1385,17 +1315,13 @@ verified def emitParaLines(
       None -> bounds.ry + bounds.rh + fn.fsSize + 2.0,
     }
   );
-  let curY = cell (bounds.ry + fn.fsSize * 0.92);
-  let cur = cell lines;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
+  for (curY = bounds.ry + fn.fsSize * 0.92, cur = lines) {
+    match cur {
       Cons(ln, rest) -> {
-        let y = @curY;
-        if (y >= minY && y - fn.fsSize <= bounds.ry + bounds.rh + 2.0 && y <= maxY) {
-          drawText(dl, bounds.rx, y, fn, AlignLeft, col, ln)
+        if (curY >= minY && curY - fn.fsSize <= bounds.ry + bounds.rh + 2.0 && curY <= maxY) {
+          drawText(dl, bounds.rx, curY, fn, AlignLeft, col, ln)
         } else ();
-        curY <- y + lh;
-        cur <- rest
+        continue(curY + lh, rest)
       },
       Nil -> (),
     }
@@ -1512,19 +1438,15 @@ verified def emitMeasured(
       if (n > 0) {
         let totalGaps = if (n > 1) intToFloat(n - 1) * st.bsGap else 0.0;
         let usedW = if (gTotal > 0.0 && remW > 0.0) inner.rw else minFloat(inner.rw, nonGrowSum + totalGaps);
-        let curX = cell (inner.rx + alignOffset(st.bsAlignX, inner.rw, usedW));
-        let c2 = cell metas;
-        while (match @c2 { Nil -> false, _ -> true }) {
-          match @c2 {
+        for (curX = inner.rx + alignOffset(st.bsAlignX, inner.rw, usedW), c2 = metas) {
+          match c2 {
             Cons((cm, mw, mh, gx, tier), r) -> {
-              c2 <- r;
               let rawCw =
                 if (gx > 0.0) remW * (gx / gTotal)
                 else if (tier == 0) mw * softScale
                 else if (tier == 1) mw * fitScale
                 else mw * fixedScale;
-              let cx = @curX;
-              let cw = minFloat(rawCw, maxFloat(0.0, inner.rx + inner.rw - cx));
+              let cw = minFloat(rawCw, maxFloat(0.0, inner.rx + inner.rw - curX));
               let stretchY = match st.bsAlignY {
                 AlignStretch -> true,
                 _ -> measuredGrowY(cm) > 0.0,
@@ -1539,8 +1461,8 @@ verified def emitMeasured(
                   minFloat(inner.rh, effH)
                 };
               let cy = inner.ry + alignOffset(st.bsAlignY, inner.rh, ch);
-              emitMeasured(cm, rect(cx, cy, cw, ch), nextClip, out);
-              curX <- cx + cw + st.bsGap
+              emitMeasured(cm, rect(curX, cy, cw, ch), nextClip, out);
+              continue(curX + cw + st.bsGap, r)
             },
             Nil -> (),
           }
@@ -1567,59 +1489,48 @@ verified def emitMeasured(
       if (st.bsClip) pushClip(out.uoDl, inner) else ();
       let nextClip = if (st.bsClip) clipHitRect(inner, mClip) else mClip;
       if (match items { Nil -> false, _ -> true }) {
-        let linesRev: Cell (List (Float, Float, List (MeasuredEl msg, Float, Float))) = cell Nil;
-        let curLineRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
-        let lineW = cell 0.0;
-        let lineH = cell 0.0;
-        let lineHasItem = cell false;
-        let totalH = cell 0.0;
-        let lineCount = cell 0;
-        let cur = cell items;
-        while (match @cur { Nil -> false, _ -> true }) {
-          match @cur {
-            Cons((cm, cw0, mh), rest) -> {
-              let cw = minFloat(iw, cw0);
-              let lw = @lineW;
-              let lh = @lineH;
-              if (@lineHasItem && lw + st.bsGap + cw > iw) {
-                linesRev <- Cons((lw, lh, listRev(@curLineRev)), @linesRev);
-                totalH <- @totalH + lh + (if (@lineCount > 0) rowGap else 0.0);
-                lineCount <- @lineCount + 1;
-                curLineRev <- Cons((cm, cw, mh), Nil);
-                lineW <- cw;
-                lineH <- mh;
-                lineHasItem <- true
-              } else {
-                curLineRev <- Cons((cm, cw, mh), @curLineRev);
-                lineW <- if (@lineHasItem) lw + st.bsGap + cw else cw;
-                if (mh > lh) lineH <- mh else ();
-                lineHasItem <- true
-              };
-              cur <- rest
-            },
-            Nil -> (),
-          }
-        };
-        let lastLineItems = listRev(@curLineRev);
-        let lastLw = @lineW;
-        let lastLh = @lineH;
-        linesRev <- Cons((lastLw, lastLh, lastLineItems), @linesRev);
-        totalH <- @totalH + lastLh + (if (@lineCount > 0) rowGap else 0.0);
-        let lines = listRev(@linesRev);
+        let (lines, finalTotalH) =
+          for (
+            linesRev: List(Float, Float, List(MeasuredEl msg, Float, Float)) = Nil,
+            curLineRev: List(MeasuredEl msg, Float, Float) = Nil,
+            lineW = 0.0,
+            lineH = 0.0,
+            lineHasItem = false,
+            totalH = 0.0,
+            lineCount = 0,
+            cur = items
+          ) {
+            match cur {
+              Cons((cm, cw0, mh), rest) -> {
+                let cw = minFloat(iw, cw0);
+                if (lineHasItem && lineW + st.bsGap + cw > iw) {
+                  let nLines = Cons((lineW, lineH, listRev(curLineRev)), linesRev);
+                  let nTotalH = totalH + lineH + (if (lineCount > 0) rowGap else 0.0);
+                  continue(nLines, Cons((cm, cw, mh), Nil), cw, mh, true, nTotalH, lineCount + 1, rest)
+                } else {
+                  let nCurLine = Cons((cm, cw, mh), curLineRev);
+                  let nLw = if (lineHasItem) lineW + st.bsGap + cw else cw;
+                  let nLh = if (mh > lineH) mh else lineH;
+                  continue(linesRev, nCurLine, nLw, nLh, true, totalH, lineCount, rest)
+                }
+              },
+              Nil -> {
+                let allLines = Cons((lineW, lineH, listRev(curLineRev)), linesRev);
+                let allH = totalH + lineH + (if (lineCount > 0) rowGap else 0.0);
+                (listRev(allLines), allH)
+              },
+            }
+          };
         let startY = inner.ry + match st.bsAlignY {
           AlignStretch -> 0.0,
-          _ -> alignOffset(st.bsAlignY, inner.rh, @totalH),
+          _ -> alignOffset(st.bsAlignY, inner.rh, finalTotalH),
         };
-        let curY = cell startY;
-        let lCur = cell lines;
-        while (match @lCur { Nil -> false, _ -> true }) {
-          match @lCur {
+        for (curY = startY, lCur = lines) {
+          match lCur {
             Cons((lw, lh, lineItems), lRest) -> {
-              let lineY = @curY;
               let startX = inner.rx + alignOffset(st.bsAlignX, inner.rw, lw);
-              emitWrapLineItems(lineItems, st, lineY, lh, startX, nextClip, out);
-              curY <- lineY + lh + rowGap;
-              lCur <- lRest
+              emitWrapLineItems(lineItems, st, curY, lh, startX, nextClip, out);
+              continue(curY + lh + rowGap, lRest)
             },
             Nil -> (),
           }
@@ -1649,16 +1560,13 @@ verified def emitMeasured(
         let totalGaps = if (n > 1) intToFloat(n - 1) * st.bsGap else 0.0;
         let remH = maxFloat(0.0, inner.rh - fixedSum - totalGaps);
         let usedH = if (gTotal > 0.0) inner.rh else minFloat(inner.rh, fixedSum + totalGaps);
-        let curY = cell (inner.ry + alignOffset(st.bsAlignY, inner.rh, usedH));
-        let c2 = cell items;
-        while (match @c2 { Nil -> false, _ -> true }) {
-          match @c2 {
+        for (curY = inner.ry + alignOffset(st.bsAlignY, inner.rh, usedH), c2 = items) {
+          match c2 {
             Cons((cm, mw, mh, gy), r) -> {
               let ch = if (gy > 0.0) remH * (gy / gTotal) else mh;
-              let cy = @curY;
               let inClipY = match nextClip {
                 None -> true,
-                Some(cr) -> cy + ch + 24.0 >= cr.ry && cy - 24.0 <= cr.ry + cr.rh,
+                Some(cr) -> curY + ch + 24.0 >= cr.ry && curY - 24.0 <= cr.ry + cr.rh,
               };
               if (inClipY) {
                 let cw = match st.bsAlignX {
@@ -1666,10 +1574,9 @@ verified def emitMeasured(
                   _ -> if (measuredGrowX(cm) > 0.0) inner.rw else minFloat(inner.rw, mw),
                 };
                 let cx = inner.rx + alignOffset(st.bsAlignX, inner.rw, cw);
-                emitMeasured(cm, rect(cx, cy, cw, ch), nextClip, out)
+                emitMeasured(cm, rect(cx, curY, cw, ch), nextClip, out)
               } else ();
-              curY <- cy + ch + st.bsGap;
-              c2 <- r
+              continue(curY + ch + st.bsGap, r)
             },
             Nil -> (),
           }
@@ -1691,16 +1598,15 @@ verified def emitMeasured(
       emitBoxBackground(out.uoDl, st, bounds);
       if (st.bsClip) pushClip(out.uoDl, inner) else ();
       let nextClip = if (st.bsClip) clipHitRect(inner, mClip) else mClip;
-      let cur = cell items;
-      while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
+      for (cur = items) {
+        match cur {
           Cons((cm, mw, mh), r) -> {
             let cw = if (measuredGrowX(cm) > 0.0) inner.rw else minFloat(inner.rw, mw);
             let ch = if (measuredGrowY(cm) > 0.0) inner.rh else minFloat(inner.rh, mh);
             let cx = inner.rx + alignOffset(st.bsAlignX, inner.rw, cw);
             let cy = inner.ry + alignOffset(st.bsAlignY, inner.rh, ch);
             emitMeasured(cm, rect(cx, cy, cw, ch), nextClip, out);
-            cur <- r
+            continue(r)
           },
           Nil -> (),
         }
@@ -1866,12 +1772,11 @@ verified def emitMeasured(
       let stageClip = clipHitRect(inner, mClip);
       let customHits = renderFn(inner, out.uoCtx.ufPointer, out.uoDl);
       popClip(out.uoDl);
-      let cur = cell customHits;
-      while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
+      for (cur = customHits) {
+        match cur {
           Cons(ch, rest) -> {
             pushClippedHit(out.uoHits, stageClip, ch.chRect, ch.chKey, ch.chCursor, ActClick(ch.chMsg));
-            cur <- rest
+            continue(rest)
           },
           Nil -> (),
         }
@@ -1897,12 +1802,11 @@ verified def emitMeasured(
       };
       let customHits = renderFn(inner, out.uoCtx.ufPointer, out.uoCtx.ufHoveredKey, out.uoDl);
       popClip(out.uoDl);
-      let cur = cell customHits;
-      while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
+      for (cur = customHits) {
+        match cur {
           Cons(ch, rest) -> {
             pushClippedHit(out.uoHits, stageClip, ch.chRect, ch.chKey, ch.chCursor, ActClick(ch.chMsg));
-            cur <- rest
+            continue(rest)
           },
           Nil -> (),
         }
@@ -1927,41 +1831,34 @@ verified def emitMeasured(
         emitMeasured(MeRow(0.0, 0.0, innerW, st, Nil, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0), bounds, mClip, out)
       } else {
         let totalGaps = if (n > 1) intToFloat(n - 1) * st.bsGap else 0.0;
-        let softSum = cell 0.0;
-        let fitSum = cell 0.0;
-        let fixedSum = cell 0.0;
-        let growSum = cell 0.0;
-        let measuredRev: Cell (List (MeasuredEl msg, Float, Float, Float, Int)) = cell Nil;
-        let c1 = cell vis;
-        while (match @c1 { Nil -> false, _ -> true }) {
-          match @c1 {
-            Cons(chEl, r) -> {
-              let gx = elementGrowX(chEl);
-              let tier = if (gx > 0.0) 3 else rowShrinkTier(chEl);
-              let cNeedW = gx <= 0.0;
-              let cNeedH = !isStretchOrGrowY(st, chEl);
-              let (cm, mw, mh) =
-                if (!cNeedW && !cNeedH) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
-                else {
-                  let m = measureTreeAxes(chEl, innerW, innerH, cNeedW, cNeedH);
-                  let (w, h) = measuredDims(m);
-                  (m, w, h)
-                };
-              if (gx > 0.0) growSum <- @growSum + gx
-              else if (tier == 0) softSum <- @softSum + mw
-              else if (tier == 1) fitSum <- @fitSum + mw
-              else fixedSum <- @fixedSum + mw;
-              measuredRev <- Cons((cm, mw, mh, gx, tier), @measuredRev);
-              c1 <- r
-            },
-            Nil -> (),
-          }
-        };
-        let (softScale, fitScale, fixedScale, remW) = computeRowScales(@softSum, @fitSum, @fixedSum, totalGaps, innerW);
-        let totalNonGrow = @softSum + @fitSum + @fixedSum;
-        let gTotal = @growSum;
+        let (softSum, fitSum, fixedSum, gTotal, measuredRev) =
+          for (softSum = 0.0, fitSum = 0.0, fixedSum = 0.0, growSum = 0.0, acc: List (MeasuredEl msg, Float, Float, Float, Int) = Nil, c1 = vis) {
+            match c1 {
+              Cons(chEl, r) -> {
+                let gx = elementGrowX(chEl);
+                let tier = if (gx > 0.0) 3 else rowShrinkTier(chEl);
+                let cNeedW = gx <= 0.0;
+                let cNeedH = !isStretchOrGrowY(st, chEl);
+                let (cm, mw, mh) =
+                  if (!cNeedW && !cNeedH) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
+                  else {
+                    let m = measureTreeAxes(chEl, innerW, innerH, cNeedW, cNeedH);
+                    let (w, h) = measuredDims(m);
+                    (m, w, h)
+                  };
+                let nGrow = if (gx > 0.0) growSum + gx else growSum;
+                let nSoft = if (gx <= 0.0 && tier == 0) softSum + mw else softSum;
+                let nFit = if (gx <= 0.0 && tier == 1) fitSum + mw else fitSum;
+                let nFixed = if (gx <= 0.0 && tier != 0 && tier != 1) fixedSum + mw else fixedSum;
+                continue(nSoft, nFit, nFixed, nGrow, Cons((cm, mw, mh, gx, tier), acc), r)
+              },
+              Nil -> (softSum, fitSum, fixedSum, growSum, acc),
+            }
+          };
+        let (softScale, fitScale, fixedScale, remW) = computeRowScales(softSum, fitSum, fixedSum, totalGaps, innerW);
+        let totalNonGrow = softSum + fitSum + fixedSum;
         emitMeasured(
-          MeRow(0.0, 0.0, innerW, st, listRev(@measuredRev), softScale, fitScale, fixedScale, remW, gTotal, totalNonGrow),
+          MeRow(0.0, 0.0, innerW, st, listRev(measuredRev), softScale, fitScale, fixedScale, remW, gTotal, totalNonGrow),
           bounds, mClip, out
         )
       }
@@ -1970,59 +1867,50 @@ verified def emitMeasured(
       let iw = maxFloat(1.0, bounds.rw - st.bsPadL - st.bsPadR);
       let ih = bounds.rh - st.bsPadT - st.bsPadB;
       let vis = filterVisible(children);
-      let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
-      let cur = cell vis;
-      while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
+      let itemsRev = for (acc: List (MeasuredEl msg, Float, Float) = Nil, cur = vis) {
+        match cur {
           Cons(chEl, rest) -> {
             let cm = measureTree(chEl, iw, ih);
             let (cw, mh) = measuredDims(cm);
-            itemsRev <- Cons((cm, cw, mh), @itemsRev);
-            cur <- rest
+            continue(Cons((cm, cw, mh), acc), rest)
           },
-          Nil -> (),
+          Nil -> acc,
         }
       };
-      emitMeasured(MeWrapRow(0.0, 0.0, iw, st, rowGap, listRev(@itemsRev)), bounds, mClip, out)
+      emitMeasured(MeWrapRow(0.0, 0.0, iw, st, rowGap, listRev(itemsRev)), bounds, mClip, out)
     },
     ElCol(st, children) -> {
       let innerW = bounds.rw - st.bsPadL - st.bsPadR;
       let innerH = bounds.rh - st.bsPadT - st.bsPadB;
       let vis = filterVisible(children);
-      let fixedSum = cell 0.0;
-      let growSum = cell 0.0;
-      let measuredRev: Cell (List (MeasuredEl msg, Float, Float, Float)) = cell Nil;
-      let c1 = cell vis;
-      while (match @c1 { Nil -> false, _ -> true }) {
-        match @c1 {
-          Cons(chEl, r) -> {
-            let gy = elementGrowY(chEl);
-            let cNeedW = !isStretchOrGrowX(st, chEl);
-            let cNeedH = gy <= 0.0;
-            let (cm, mw, mh) =
-              if (!cNeedW && !cNeedH) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
-              else {
-                let m = measureTreeAxes(chEl, innerW, innerH, cNeedW, cNeedH);
-                let (w, h) = measuredDims(m);
-                (m, w, h)
-              };
-            if (gy > 0.0) growSum <- @growSum + gy
-            else fixedSum <- @fixedSum + mh;
-            measuredRev <- Cons((cm, mw, mh, gy), @measuredRev);
-            c1 <- r
-          },
-          Nil -> (),
-        }
-      };
-      emitMeasured(MeCol(0.0, 0.0, innerW, st, listRev(@measuredRev), @fixedSum, @growSum), bounds, mClip, out)
+      let (fixedSum, growSum, measuredRev) =
+        for (fixedSum = 0.0, growSum = 0.0, acc: List (MeasuredEl msg, Float, Float, Float) = Nil, c1 = vis) {
+          match c1 {
+            Cons(chEl, r) -> {
+              let gy = elementGrowY(chEl);
+              let cNeedW = !isStretchOrGrowX(st, chEl);
+              let cNeedH = gy <= 0.0;
+              let (cm, mw, mh) =
+                if (!cNeedW && !cNeedH) (MePlain(0.0, 0.0, chEl), 0.0, 0.0)
+                else {
+                  let m = measureTreeAxes(chEl, innerW, innerH, cNeedW, cNeedH);
+                  let (w, h) = measuredDims(m);
+                  (m, w, h)
+                };
+              let nGrow = if (gy > 0.0) growSum + gy else growSum;
+              let nFixed = if (gy > 0.0) fixedSum else fixedSum + mh;
+              continue(nFixed, nGrow, Cons((cm, mw, mh, gy), acc), r)
+            },
+            Nil -> (fixedSum, growSum, acc),
+          }
+        };
+      emitMeasured(MeCol(0.0, 0.0, innerW, st, listRev(measuredRev), fixedSum, growSum), bounds, mClip, out)
     },
     ElZStack(st, children) -> {
       let innerW = bounds.rw - st.bsPadL - st.bsPadR;
       let innerH = bounds.rh - st.bsPadT - st.bsPadB;
-      let itemsRev: Cell (List (MeasuredEl msg, Float, Float)) = cell Nil;
-      let cur = cell filterVisible(children);
-      while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
+      let itemsRev = for (acc: List (MeasuredEl msg, Float, Float) = Nil, cur = filterVisible(children)) {
+        match cur {
           Cons(chEl, r) -> {
             let cNeedW = elementGrowX(chEl) <= 0.0;
             let cNeedH = elementGrowY(chEl) <= 0.0;
@@ -2033,13 +1921,12 @@ verified def emitMeasured(
                 let (w, h) = measuredDims(m);
                 (m, w, h)
               };
-            itemsRev <- Cons((cm, mw, mh), @itemsRev);
-            cur <- r
+            continue(Cons((cm, mw, mh), acc), r)
           },
-          Nil -> (),
+          Nil -> acc,
         }
       };
-      emitMeasured(MeZStack(0.0, 0.0, innerW, st, listRev(@itemsRev)), bounds, mClip, out)
+      emitMeasured(MeZStack(0.0, 0.0, innerW, st, listRev(itemsRev)), bounds, mClip, out)
     },
     ElScroll(scrollId, stickDefault, st, child) -> {
       let contentW = maxFloat(0.0, (bounds.rw - st.bsPadL - st.bsPadR) - 8.0);
@@ -2093,118 +1980,74 @@ pub verified def renderUiRoot(rootEl: Element msg, ctx: UiFrameCtx, dl: DrawList
 }
 
 /// Top-most (reverse-order) early-exit hitbox test over a reusable `Vec`.
-pub verified def hitTestUiVec(hits: Vec (PlacedHitbox msg), x: Float, y: Float): Option (PlacedHitbox msg) = {
-  let i = cell (vecLen(hits) - 1);
-  let found: Cell (Option (PlacedHitbox msg)) = cell None;
-  while (@i >= 0 && match @found { None -> true, Some(_) -> false }) {
-    let idx = @i;
-    match vecGet(hits, idx) {
-      Some(hb) -> if (rectContains(hb.phRect, x, y)) found <- Some(hb) else (),
-      None -> (),
-    };
-    i <- idx - 1
-  };
-  @found
-}
+pub verified def hitTestUiVec(hits: Vec (PlacedHitbox msg), x: Float, y: Float): Option (PlacedHitbox msg) =
+  for (i = vecLen(hits) - 1) {
+    if (i >= 0) {
+      match vecGet(hits, i) {
+        Some(hb) -> if (rectContains(hb.phRect, x, y)) Some(hb) else continue(i - 1),
+        None -> continue(i - 1),
+      }
+    } else None
+  }
 
-pub verified def findScrollZoneAtVec(scrolls: Vec PlacedScroll, x: Float, y: Float): Option PlacedScroll = {
-  let i = cell (vecLen(scrolls) - 1);
-  let found: Cell (Option PlacedScroll) = cell None;
-  while (@i >= 0 && match @found { None -> true, Some(_) -> false }) {
-    let idx = @i;
-    match vecGet(scrolls, idx) {
-      Some(sz) -> if (rectContains(sz.psRect, x, y)) found <- Some(sz) else (),
-      None -> (),
-    };
-    i <- idx - 1
-  };
-  @found
-}
+pub verified def findScrollZoneAtVec(scrolls: Vec PlacedScroll, x: Float, y: Float): Option PlacedScroll =
+  for (i = vecLen(scrolls) - 1) {
+    if (i >= 0) {
+      match vecGet(scrolls, i) {
+        Some(sz) -> if (rectContains(sz.psRect, x, y)) Some(sz) else continue(i - 1),
+        None -> continue(i - 1),
+      }
+    } else None
+  }
 
-pub verified def findDragZoneAtVec(drags: Vec (PlacedDrag msg), x: Float, y: Float): Option (PlacedDrag msg) = {
-  let i = cell (vecLen(drags) - 1);
-  let found: Cell (Option (PlacedDrag msg)) = cell None;
-  while (@i >= 0 && match @found { None -> true, Some(_) -> false }) {
-    let idx = @i;
-    match vecGet(drags, idx) {
-      Some(dz) -> if (rectContains(dz.pdRect, x, y)) found <- Some(dz) else (),
-      None -> (),
-    };
-    i <- idx - 1
-  };
-  @found
-}
+pub verified def findDragZoneAtVec(drags: Vec (PlacedDrag msg), x: Float, y: Float): Option (PlacedDrag msg) =
+  for (i = vecLen(drags) - 1) {
+    if (i >= 0) {
+      match vecGet(drags, i) {
+        Some(dz) -> if (rectContains(dz.pdRect, x, y)) Some(dz) else continue(i - 1),
+        None -> continue(i - 1),
+      }
+    } else None
+  }
 
-pub verified def findWheelZoneAtVec(wheels: Vec (PlacedWheel msg), x: Float, y: Float): Option (PlacedWheel msg) = {
-  let i = cell (vecLen(wheels) - 1);
-  let found: Cell (Option (PlacedWheel msg)) = cell None;
-  while (@i >= 0 && match @found { None -> true, Some(_) -> false }) {
-    let idx = @i;
-    match vecGet(wheels, idx) {
-      Some(wz) -> if (rectContains(wz.pwRect, x, y)) found <- Some(wz) else (),
-      None -> (),
-    };
-    i <- idx - 1
-  };
-  @found
-}
+pub verified def findWheelZoneAtVec(wheels: Vec (PlacedWheel msg), x: Float, y: Float): Option (PlacedWheel msg) =
+  for (i = vecLen(wheels) - 1) {
+    if (i >= 0) {
+      match vecGet(wheels, i) {
+        Some(wz) -> if (rectContains(wz.pwRect, x, y)) Some(wz) else continue(i - 1),
+        None -> continue(i - 1),
+      }
+    } else None
+  }
 
-pub verified def hitTestUi(hits: List (PlacedHitbox msg), x: Float, y: Float): Option (PlacedHitbox msg) = {
-  let cur = cell hits;
-  let found: Cell (Option (PlacedHitbox msg)) = cell None;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
-      Cons(hb, rest) -> {
-        if (rectContains(hb.phRect, x, y)) found <- Some(hb) else ();
-        cur <- rest
-      },
-      Nil -> (),
+pub verified def hitTestUi(hits: List (PlacedHitbox msg), x: Float, y: Float): Option (PlacedHitbox msg) =
+  for (cur = hits, found: Option (PlacedHitbox msg) = None) {
+    match cur {
+      Cons(hb, rest) -> continue(rest, if (rectContains(hb.phRect, x, y)) Some(hb) else found),
+      Nil -> found,
     }
-  };
-  @found
-}
+  }
 
-pub verified def findScrollZoneAt(scrolls: List PlacedScroll, x: Float, y: Float): Option PlacedScroll = {
-  let cur = cell scrolls;
-  let found: Cell (Option PlacedScroll) = cell None;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
-      Cons(sz, rest) -> {
-        if (rectContains(sz.psRect, x, y)) found <- Some(sz) else ();
-        cur <- rest
-      },
-      Nil -> (),
+pub verified def findScrollZoneAt(scrolls: List PlacedScroll, x: Float, y: Float): Option PlacedScroll =
+  for (cur = scrolls, found: Option PlacedScroll = None) {
+    match cur {
+      Cons(sz, rest) -> continue(rest, if (rectContains(sz.psRect, x, y)) Some(sz) else found),
+      Nil -> found,
     }
-  };
-  @found
-}
+  }
 
-pub verified def findDragZoneAt(drags: List (PlacedDrag msg), x: Float, y: Float): Option (PlacedDrag msg) = {
-  let cur = cell drags;
-  let found: Cell (Option (PlacedDrag msg)) = cell None;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
-      Cons(dz, rest) -> {
-        if (rectContains(dz.pdRect, x, y)) found <- Some(dz) else ();
-        cur <- rest
-      },
-      Nil -> (),
+pub verified def findDragZoneAt(drags: List (PlacedDrag msg), x: Float, y: Float): Option (PlacedDrag msg) =
+  for (cur = drags, found: Option (PlacedDrag msg) = None) {
+    match cur {
+      Cons(dz, rest) -> continue(rest, if (rectContains(dz.pdRect, x, y)) Some(dz) else found),
+      Nil -> found,
     }
-  };
-  @found
-}
+  }
 
-pub verified def findWheelZoneAt(wheels: List (PlacedWheel msg), x: Float, y: Float): Option (PlacedWheel msg) = {
-  let cur = cell wheels;
-  let found: Cell (Option (PlacedWheel msg)) = cell None;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
-      Cons(wz, rest) -> {
-        if (rectContains(wz.pwRect, x, y)) found <- Some(wz) else ();
-        cur <- rest
-      },
-      Nil -> (),
+pub verified def findWheelZoneAt(wheels: List (PlacedWheel msg), x: Float, y: Float): Option (PlacedWheel msg) =
+  for (cur = wheels, found: Option (PlacedWheel msg) = None) {
+    match cur {
+      Cons(wz, rest) -> continue(rest, if (rectContains(wz.pwRect, x, y)) Some(wz) else found),
+      Nil -> found,
     }
-  };
-  @found
-}
+  }

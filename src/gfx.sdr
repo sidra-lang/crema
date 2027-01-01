@@ -291,60 +291,40 @@ verified def isUnicodeSpace(cp: Int): Bool =
 verified def floatLeFlag(a: Float, b: Float): Int = if (a <= b) 1 else 0
 verified def floatGtFlag(a: Float, b: Float): Int = if (a > b) 1 else 0
 
-pub verified def revListIter(xs: List a): List a = {
-  let cur = cell xs;
-  let out: Cell (List a) = cell Nil;
-  while (match @cur { Nil -> false, _ -> true }) {
-    let nextCur = match @cur {
-      Cons(h, t) -> {
-        out <- Cons(h, @out);
-        t
-      },
-      Nil -> Nil,
-    };
-    cur <- nextCur
-  };
-  @out
-}
+pub verified def revListIter(xs: List a): List a =
+  for (cur = xs, out: List a = Nil) {
+    match cur {
+      Cons(h, t) -> continue(t, Cons(h, out)),
+      Nil -> out,
+    }
+  }
 
 pub verified def utf8Trim(s: String): String = {
   let n = strLen(s);
-  let start = cell 0;
-  let scanStart = cell (0 < n);
-  while (@scanStart)
-    invariant 0 <= @start && @start <= n
+  let s0 = for (st = 0)
+    invariant 0 <= st && st <= n
   {
-    let st = @start;
-    let nextSt = if (st < n) {
+    if (st < n) {
       let cp = utf8DecodeCp(s, st);
-      if (isUnicodeSpace(cp)) utf8DecodeNext(s, st, n) else st
-    } else st;
-    let keepGoing = if (st < n) {
-      let cp = utf8DecodeCp(s, st);
-      isUnicodeSpace(cp) && nextSt < n
-    } else false;
-    start <- nextSt;
-    scanStart <- keepGoing
+      if (isUnicodeSpace(cp)) continue(utf8DecodeNext(s, st, n))
+      else st
+    } else st
   };
-  let s0 = @start;
   if (s0 >= n) ""
   else {
-    let lastNonSpaceEnd = cell s0;
-    let cur = cell s0;
-    while (@cur < n)
-      invariant 0 <= s0 && s0 <= @lastNonSpaceEnd
-      && @lastNonSpaceEnd <= @cur && @cur <= n
-      decreases n - @cur
+    let lastEnd = for (lastNonSpaceEnd = s0, cur = s0)
+      invariant 0 <= s0 && s0 <= lastNonSpaceEnd
+      && lastNonSpaceEnd <= cur && cur <= n
+      decreases n - cur
     {
-      let c = @cur;
-      let cp = utf8DecodeCp(s, c);
-      let nextIdx = utf8DecodeNext(s, c, n);
-      let curLast = @lastNonSpaceEnd;
-      let nextLast = if (!isUnicodeSpace(cp)) nextIdx else curLast;
-      lastNonSpaceEnd <- nextLast;
-      cur <- nextIdx
+      if (cur < n) {
+        let cp = utf8DecodeCp(s, cur);
+        let nextIdx = utf8DecodeNext(s, cur, n);
+        let nextLast = if (!isUnicodeSpace(cp)) nextIdx else lastNonSpaceEnd;
+        continue(nextLast, nextIdx)
+      } else lastNonSpaceEnd
     };
-    strSlice(s, s0, @lastNonSpaceEnd)
+    strSlice(s, s0, lastEnd)
   }
 }
 
@@ -365,11 +345,11 @@ pub verified def codepointWidthFactor(cp: Int, isMono: Bool): Float =
 
 def buildAsciiPropWidthLut(): MutArray Float = {
   let lut = arrayNew(128, 0.53);
-  let i = cell 0;
-  while (@i < 128) {
-    let cp = @i;
-    arraySet(lut, cp, codepointWidthFactor(cp, false));
-    i <- cp + 1
+  for (i = 0) {
+    if (i < 128) {
+      arraySet(lut, i, codepointWidthFactor(i, false));
+      continue(i + 1)
+    } else ()
   };
   lut
 }
@@ -400,20 +380,18 @@ verified def charWidthFactorFast(s: String, idx: Int, n: Int, b0: Int, isMono: B
 pub verified def measureTextWidth(font: FontSpec, s: String): Float = {
   let isMono = match font.fsFamily { FontMono -> true, _ -> false };
   let n = strLen(s);
-  let cur = cell 0;
-  let units = cell 0.0;
-  while (@cur < n)
-    invariant 0 <= @cur && @cur <= n
-    decreases n - @cur
+  let totalUnits = for (cur = 0, units = 0.0)
+    invariant 0 <= cur && cur <= n
+    decreases n - cur
   {
-    let c = @cur;
-    let b0 = strByteU8(s, c);
-    let nextIdx = utf8StepIdx(b0, c, n);
-    let wf = charWidthFactorFast(s, c, n, b0, isMono);
-    units <- @units + wf;
-    cur <- nextIdx
+    if (cur < n) {
+      let b0 = strByteU8(s, cur);
+      let nextIdx = utf8StepIdx(b0, cur, n);
+      let wf = charWidthFactorFast(s, cur, n, b0, isMono);
+      continue(nextIdx, units + wf)
+    } else units
   };
-  @units * font.fsSize
+  totalUnits * font.fsSize
 }
 
 pub verified def truncateWithEllipsis(font: FontSpec, maxW: Float, s: String): String =
@@ -427,29 +405,20 @@ pub verified def truncateWithEllipsis(font: FontSpec, maxW: Float, s: String): S
       let isMono = match font.fsFamily { FontMono -> true, _ -> false };
       let sz = font.fsSize;
       let n = strLen(s);
-      let endPos = cell 0;
-      let scan = cell 0;
-      let accW = cell 0.0;
-      while (@scan < n)
-        invariant 0 <= @endPos && @endPos <= @scan && @scan <= n
-        decreases n - @scan
+      let endPos = for (ep = 0, scan = 0, accW = 0.0)
+        invariant 0 <= ep && ep <= scan && scan <= n
+        decreases n - scan
       {
-        let cs = @scan;
-        let ce = @endPos;
-        let curAcc = @accW;
-        let b0 = strByteU8(s, cs);
-        let nextIdx = utf8StepIdx(b0, cs, n);
-        let wf = charWidthFactorFast(s, cs, n, b0, isMono);
-        let w = wf * sz;
-        let overF = floatGtFlag(curAcc + w, budget);
-        let nextAcc = if (overF == 1) curAcc else curAcc + w;
-        let nextEnd = if (overF == 1) ce else nextIdx;
-        let nextScan = if (overF == 1) n else nextIdx;
-        accW <- nextAcc;
-        endPos <- nextEnd;
-        scan <- nextScan
+        if (scan < n) {
+          let b0 = strByteU8(s, scan);
+          let nextIdx = utf8StepIdx(b0, scan, n);
+          let wf = charWidthFactorFast(s, scan, n, b0, isMono);
+          let w = wf * sz;
+          if (floatGtFlag(accW + w, budget) == 1) ep
+          else continue(nextIdx, nextIdx, accW + w)
+        } else ep
       };
-      strSlice(s, 0, @endPos) + "…"
+      strSlice(s, 0, endPos) + "…"
     }
   }
 
@@ -480,40 +449,32 @@ pub verified def measureWrappedParagraph(font: FontSpec, maxW: Float, s: String)
   let n = strLen(s);
   if (n == 0) (1, 0.0)
   else {
-    let lineCount = cell 1;
-    let lineStart = cell 0;
-    let cur = cell 0;
-    let curW = cell 0.0;
-    let maxLineW = cell 0.0;
-    while (@cur < n)
-      invariant 0 <= @lineStart && @lineStart <= @cur && @cur <= n
-      decreases n - @cur
+    for (lineCount = 1, lineStart = 0, cur = 0, curW = 0.0, maxLineW = 0.0)
+      invariant 0 <= lineStart && lineStart <= cur && cur <= n
+      decreases n - cur
     {
-      let idx = @cur;
-      let ls = @lineStart;
-      let b0 = strByteU8(s, idx);
-      let prevW = @curW;
-      let nextIdx = utf8StepIdx(b0, idx, n);
-      let isNl = wrapCharIsNl(s, idx, n, b0);
-      let cw = if (isNl) 0.0 else charWidthFactorFast(s, idx, n, b0, isMono) * sz;
-      let noBreak = wrapCharNoBreak(s, idx, n, b0);
-      let effLimit = if (noBreak) noBreakLimit else limit;
-      let overF = floatGtFlag(prevW + cw, effLimit);
-      let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
-      let finishedLine = isNl || wrapNow == 1;
-      if (finishedLine && prevW > @maxLineW) maxLineW <- prevW else ();
-      if (finishedLine) lineCount <- @lineCount + 1 else ();
-      let nextLs0 = if (wrapNow == 1) idx else ls;
-      let nextLs = if (isNl) nextIdx else nextLs0;
-      let nextW0 = if (wrapNow == 1) cw else prevW + cw;
-      let nextW = if (isNl) 0.0 else nextW0;
-      lineStart <- nextLs;
-      curW <- nextW;
-      cur <- nextIdx
-    };
-    let tailW = @curW;
-    let bestW = if (tailW > @maxLineW) tailW else @maxLineW;
-    (@lineCount, bestW)
+      if (cur < n) {
+        let b0 = strByteU8(s, cur);
+        let nextIdx = utf8StepIdx(b0, cur, n);
+        let isNl = wrapCharIsNl(s, cur, n, b0);
+        let cw = if (isNl) 0.0 else charWidthFactorFast(s, cur, n, b0, isMono) * sz;
+        let noBreak = wrapCharNoBreak(s, cur, n, b0);
+        let effLimit = if (noBreak) noBreakLimit else limit;
+        let overF = floatGtFlag(curW + cw, effLimit);
+        let wrapNow = if (!isNl && overF == 1 && cur > lineStart) 1 else 0;
+        let finishedLine = isNl || wrapNow == 1;
+        let nextMaxW = if (finishedLine && curW > maxLineW) curW else maxLineW;
+        let nextLines = if (finishedLine) lineCount + 1 else lineCount;
+        let nextLs0 = if (wrapNow == 1) cur else lineStart;
+        let nextLs = if (isNl) nextIdx else nextLs0;
+        let nextW0 = if (wrapNow == 1) cw else curW + cw;
+        let nextW = if (isNl) 0.0 else nextW0;
+        continue(nextLines, nextLs, nextIdx, nextW, nextMaxW)
+      } else {
+        let bestW = if (curW > maxLineW) curW else maxLineW;
+        (lineCount, bestW)
+      }
+    }
   }
 }
 
@@ -525,43 +486,33 @@ pub verified def wrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: String):
   let n = strLen(s);
   if (n == 0) ([""], 0.0)
   else {
-    let linesRev: Cell (List String) = cell Nil;
-    let lineStart = cell 0;
-    let cur = cell 0;
-    let curW = cell 0.0;
-    let maxLineW = cell 0.0;
-    while (@cur < n)
-      invariant 0 <= @lineStart && @lineStart <= @cur && @cur <= n
-      decreases n - @cur
+    for (linesRev: List String = Nil, lineStart = 0, cur = 0, curW = 0.0, maxLineW = 0.0)
+      invariant 0 <= lineStart && lineStart <= cur && cur <= n
+      decreases n - cur
     {
-      let idx = @cur;
-      let ls = @lineStart;
-      let b0 = strByteU8(s, idx);
-      let prevW = @curW;
-      let curLines = @linesRev;
-      let nextIdx = utf8StepIdx(b0, idx, n);
-      let isNl = wrapCharIsNl(s, idx, n, b0);
-      let cw = if (isNl) 0.0 else charWidthFactorFast(s, idx, n, b0, isMono) * sz;
-      let noBreak = wrapCharNoBreak(s, idx, n, b0);
-      let effLimit = if (noBreak) noBreakLimit else limit;
-      let overF = floatGtFlag(prevW + cw, effLimit);
-      let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
-      let finishedLine = isNl || wrapNow == 1;
-      if (finishedLine && prevW > @maxLineW) maxLineW <- prevW else ();
-      let nextLines = if (finishedLine) Cons(strSlice(s, ls, idx), curLines) else curLines;
-      let nextLs0 = if (wrapNow == 1) idx else ls;
-      let nextLs = if (isNl) nextIdx else nextLs0;
-      let nextW0 = if (wrapNow == 1) cw else prevW + cw;
-      let nextW = if (isNl) 0.0 else nextW0;
-      linesRev <- nextLines;
-      lineStart <- nextLs;
-      curW <- nextW;
-      cur <- nextIdx
-    };
-    let tailW = @curW;
-    let bestW = if (tailW > @maxLineW) tailW else @maxLineW;
-    let tail = strSlice(s, @lineStart, n);
-    (revListIter(Cons(tail, @linesRev)), bestW)
+      if (cur < n) {
+        let b0 = strByteU8(s, cur);
+        let nextIdx = utf8StepIdx(b0, cur, n);
+        let isNl = wrapCharIsNl(s, cur, n, b0);
+        let cw = if (isNl) 0.0 else charWidthFactorFast(s, cur, n, b0, isMono) * sz;
+        let noBreak = wrapCharNoBreak(s, cur, n, b0);
+        let effLimit = if (noBreak) noBreakLimit else limit;
+        let overF = floatGtFlag(curW + cw, effLimit);
+        let wrapNow = if (!isNl && overF == 1 && cur > lineStart) 1 else 0;
+        let finishedLine = isNl || wrapNow == 1;
+        let nextMaxW = if (finishedLine && curW > maxLineW) curW else maxLineW;
+        let nextLines = if (finishedLine) Cons(strSlice(s, lineStart, cur), linesRev) else linesRev;
+        let nextLs0 = if (wrapNow == 1) cur else lineStart;
+        let nextLs = if (isNl) nextIdx else nextLs0;
+        let nextW0 = if (wrapNow == 1) cw else curW + cw;
+        let nextW = if (isNl) 0.0 else nextW0;
+        continue(nextLines, nextLs, nextIdx, nextW, nextMaxW)
+      } else {
+        let bestW = if (curW > maxLineW) curW else maxLineW;
+        let tail = strSlice(s, lineStart, n);
+        (revListIter(Cons(tail, linesRev)), bestW)
+      }
+    }
   }
 }
 
@@ -879,13 +830,13 @@ pub verified def drawListNew(): DrawList = drawListWithCap(512, 64)
 verified def clearStrsArr(strs: MutArray String, rawLen: Int): Void = {
   let cap = arrayLen(strs);
   let nStr = if (rawLen < 0) 0 else if (rawLen > cap) cap else rawLen;
-  let i = cell 0;
-  while (@i < nStr)
-    invariant 0 <= @i && @i <= nStr
+  for (i = 0)
+    invariant 0 <= i && i <= nStr
   {
-    let idx = @i;
-    arraySet(strs, idx, "");
-    i <- idx + 1
+    if (i < nStr) {
+      arraySet(strs, i, "");
+      continue(i + 1)
+    } else ()
   }
 }
 
@@ -931,13 +882,13 @@ verified def growPersistArr(tbl: PersistStrTable, curArr: MutArray String, rawLe
   let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
   let nextCap = if (curCap <= 1073741822) maxInt(64, curCap * 2) else maxInt(curCap, 2147483647);
   let nextArr = arrayNew(nextCap, "");
-  let i = cell 0;
-  while (@i < curLen)
-    invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
+  for (i = 0)
+    invariant 0 <= i && i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
   {
-    let idx = @i;
-    arraySet(nextArr, idx, arrayGet(curArr, idx));
-    i <- idx + 1
+    if (i < curLen) {
+      arraySet(nextArr, i, arrayGet(curArr, i));
+      continue(i + 1)
+    } else ()
   };
   if (curLen < nextCap) arraySet(nextArr, curLen, s) else ();
   tbl.pstArr <- nextArr;
@@ -966,15 +917,15 @@ verified def copyStrSliceArr(src: MutArray String, startIdx: Int, count: Int): M
   let n = if (count < 0) 0 else count;
   let delta = arrayNew(n, "");
   let srcCap = arrayLen(src);
-  let i = cell 0;
-  while (@i < n)
-    invariant 0 <= @i && @i <= n && arrayLen(delta) == n
-    decreases n - @i
+  for (i = 0)
+    invariant 0 <= i && i <= n && arrayLen(delta) == n
+    decreases n - i
   {
-    let k = @i;
-    let si = if (startIdx >= 0 && k <= 2147483647 - startIdx) startIdx + k else -1;
-    if (si >= 0 && si < srcCap) arraySet(delta, k, arrayGet(src, si)) else ();
-    i <- k + 1
+    if (i < n) {
+      let si = if (startIdx >= 0 && i <= 2147483647 - startIdx) startIdx + i else -1;
+      if (si >= 0 && si < srcCap) arraySet(delta, i, arrayGet(src, si)) else ();
+      continue(i + 1)
+    } else ()
   };
   delta
 }
@@ -1027,12 +978,12 @@ verified def remapDrawListStep(words: MutArray Int64, cw: Int, wc: Int, remap: M
 verified def remapDrawListWords(words: MutArray Int64, rawWordCount: Int, remap: MutArray Int): Void = {
   let wCap = arrayLen(words);
   let wc = if (rawWordCount < 0) 0 else if (rawWordCount > wCap) wCap else rawWordCount;
-  let w = cell 0;
-  while (@w < wc)
-    invariant 0 <= @w && @w <= wc && wc <= arrayLen(words)
-    decreases wc - @w
+  for (w = 0)
+    invariant 0 <= w && w <= wc && wc <= arrayLen(words)
+    decreases wc - w
   {
-    w <- remapDrawListStep(words, @w, wc, remap)
+    if (w < wc) continue(remapDrawListStep(words, w, wc, remap))
+    else ()
   }
 }
 
@@ -1053,14 +1004,14 @@ verified def copyAndRemapWords(src: MutArray Int64, dst: MutArray Int64, rawWord
   let dCap = arrayLen(dst);
   let lim = if (sCap < dCap) sCap else dCap;
   let wc = if (rawWordCount < 0) 0 else if (rawWordCount > lim) lim else rawWordCount;
-  let ci = cell 0;
-  while (@ci < wc)
-    invariant 0 <= @ci && @ci <= wc && wc <= sCap && wc <= dCap
-    decreases wc - @ci
+  for (ci = 0)
+    invariant 0 <= ci && ci <= wc && wc <= sCap && wc <= dCap
+    decreases wc - ci
   {
-    let k = @ci;
-    arraySet(dst, k, arrayGet(src, k));
-    ci <- k + 1
+    if (ci < wc) {
+      arraySet(dst, ci, arrayGet(src, ci));
+      continue(ci + 1)
+    } else ()
   };
   remapDrawListWords(dst, wc, remap)
 }
@@ -1090,15 +1041,15 @@ pub verified def persistStrTableApply(
       persistStrTableReset(tbl)
     } else ();
     let remap = arrayNew(nStr, 0);
-    let i = cell 0;
-    while (@i < nStr)
-      invariant 0 <= @i && @i <= nStr && arrayLen(remap) == nStr
-      decreases nStr - @i
+    for (i = 0)
+      invariant 0 <= i && i <= nStr && arrayLen(remap) == nStr
+      decreases nStr - i
     {
-      let k = @i;
-      let s = arrayGet(strs, k);
-      arraySet(remap, k, persistIntern(tbl, s));
-      i <- k + 1
+      if (i < nStr) {
+        let s = arrayGet(strs, i);
+        arraySet(remap, i, persistIntern(tbl, s));
+        continue(i + 1)
+      } else ()
     };
     let curLen = @tbl.pstLen;
     let synced0 = @tbl.pstSyncedLen;
@@ -1125,24 +1076,24 @@ verified def shrinkWordsArr(curArr: MutArray Int64, rawUsed: Int): MutArray Int6
   let cap = arrayLen(curArr);
   let used = if (rawUsed < 0) 0 else if (rawUsed > cap) cap else rawUsed;
   let want = if (used <= 536870911) maxInt(512, used * 2) else cap;
-  let target = cell 512;
-  while (@target < want && @target < 1073741823)
-    invariant @target >= 512
+  let finalTarget = for (target = 512)
+    invariant target >= 512
   {
-    target <- @target * 2
+    if (target < want && target < 1073741823) continue(target * 2)
+    else target
   };
-  let nextCap = maxInt(used, @target);
+  let nextCap = maxInt(used, finalTarget);
   if (nextCap >= cap) curArr
   else {
     let nextArr: MutArray Int64 = arrayNewZeroed(nextCap);
-    let i = cell 0;
-    while (@i < used)
-      invariant 0 <= @i && @i <= used && used <= nextCap && used <= cap && arrayLen(nextArr) == nextCap
-      decreases used - @i
+    for (i = 0)
+      invariant 0 <= i && i <= used && used <= nextCap && used <= cap && arrayLen(nextArr) == nextCap
+      decreases used - i
     {
-      let idx = @i;
-      arraySet(nextArr, idx, arrayGet(curArr, idx));
-      i <- idx + 1
+      if (i < used) {
+        arraySet(nextArr, i, arrayGet(curArr, i));
+        continue(i + 1)
+      } else ()
     };
     nextArr
   }
@@ -1196,23 +1147,23 @@ verified def growWordsSlow(dl: DrawList, curArr: MutArray Int64, rawLen: Int, ra
   let extra = if (rawExtra < 0) 0 else rawExtra;
   let need = if (extra <= 2147483647 - curLen) curLen + extra else 2147483647;
   let doubled = if (curCap <= 1073741823) maxInt(64, curCap * 2) else 2147483647;
-  let nc = cell doubled;
-  while (@nc < need)
-    invariant @nc >= 64
+  let finalNc = for (nc = doubled)
+    invariant nc >= 64
   {
-    let curNc = @nc;
-    let nextNc = if (curNc <= 1073741823) curNc * 2 else 2147483647;
-    nc <- nextNc
+    if (nc < need) {
+      let nextNc = if (nc <= 1073741823) nc * 2 else 2147483647;
+      continue(nextNc)
+    } else nc
   };
-  let nextCap = maxInt(@nc, curLen);
+  let nextCap = maxInt(finalNc, curLen);
   let nextArr: MutArray Int64 = arrayNewZeroed(nextCap);
-  let i = cell 0;
-  while (@i < curLen)
-    invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
+  for (i = 0)
+    invariant 0 <= i && i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
   {
-    let idx = @i;
-    arraySet(nextArr, idx, arrayGet(curArr, idx));
-    i <- idx + 1
+    if (i < curLen) {
+      arraySet(nextArr, i, arrayGet(curArr, i));
+      continue(i + 1)
+    } else ()
   };
   dl.dlWords <- nextArr;
   nextArr
@@ -1230,18 +1181,16 @@ verified def findStrInArr(arr: MutArray String, rawLen: Int, s: String): Int = {
   let cap = arrayLen(arr);
   let n = if (rawLen < 0) 0 else if (rawLen > cap) cap else rawLen;
   let sLen = strLen(s);
-  let i = cell 0;
-  let found = cell -1;
-  while (@i < n && @found < 0)
-    invariant 0 <= @i && @i <= n
-    decreases n - @i
+  for (i = 0)
+    invariant 0 <= i && i <= n
+    decreases n - i
   {
-    let idx = @i;
-    let cand = arrayGet(arr, idx);
-    if (strLen(cand) == sLen && cand == s) found <- idx else ();
-    i <- idx + 1
-  };
-  @found
+    if (i < n) {
+      let cand = arrayGet(arr, i);
+      if (strLen(cand) == sLen && cand == s) i
+      else continue(i + 1)
+    } else -1
+  }
 }
 
 verified def internStrSlow(dl: DrawList, curArr: MutArray String, rawLen: Int, s: String): Int = {
@@ -1249,13 +1198,13 @@ verified def internStrSlow(dl: DrawList, curArr: MutArray String, rawLen: Int, s
   let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
   let nextCap = if (curCap <= 1073741822) maxInt(16, curCap * 2) else maxInt(curCap, 2147483647);
   let nextArr = arrayNew(nextCap, "");
-  let i = cell 0;
-  while (@i < curLen)
-    invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
+  for (i = 0)
+    invariant 0 <= i && i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
   {
-    let idx = @i;
-    arraySet(nextArr, idx, arrayGet(curArr, idx));
-    i <- idx + 1
+    if (i < curLen) {
+      arraySet(nextArr, i, arrayGet(curArr, i));
+      continue(i + 1)
+    } else ()
   };
   if (curLen < nextCap) arraySet(nextArr, curLen, s) else ();
   dl.dlStrs <- nextArr;
@@ -1485,25 +1434,18 @@ verified def writePolygonWords(
     arraySet(arr, base, packI32Pair(6, n));
     arraySet(arr, base + 1, packI32Pair(fillCol, strokeCol));
     arraySet(arr, base + 2, floatToBits64(strokeW));
-    let pos = cell (base + 3);
-    let cur = cell pts;
-    while (match @cur { Nil -> false, _ -> true })
-      invariant @pos >= 0 && @pos <= cap
+    for (pos = base + 3, cur = pts)
+      invariant pos >= 0 && pos <= cap
     {
-      let k = @pos;
-      let nextCur = match @cur {
-        Cons(p, rest) -> {
-          if (k <= cap - 2) {
-            arraySet(arr, k, floatToBits64(p.vx));
-            arraySet(arr, k + 1, floatToBits64(p.vy))
-          } else ();
-          rest
-        },
-        Nil -> Nil,
-      };
-      let nextK = if (k <= cap - 2) k + 2 else k;
-      pos <- nextK;
-      cur <- nextCur
+      match cur {
+        Cons(p, rest) ->
+          if (pos <= cap - 2) {
+            arraySet(arr, pos, floatToBits64(p.vx));
+            arraySet(arr, pos + 1, floatToBits64(p.vy));
+            continue(pos + 2, rest)
+          } else continue(pos, rest),
+        Nil -> (),
+      }
     };
     true
   } else false
@@ -1536,18 +1478,18 @@ verified def writePolygonXYWords(
     arraySet(arr, base + 1, packI32Pair(fillCol, strokeCol));
     arraySet(arr, base + 2, floatToBits64(strokeW));
     let arrLen = arrayLen(arr);
-    let i = cell 0;
-    while (@i < n)
-      invariant 0 <= @i && @i <= n && n <= arrayLen(xs) && n <= arrayLen(ys) && arrLen == arrayLen(arr) && base >= 0 && base + 3 + n * 2 <= arrLen
-      decreases n - @i
+    for (i = 0)
+      invariant 0 <= i && i <= n && n <= arrayLen(xs) && n <= arrayLen(ys) && arrLen == arrayLen(arr) && base >= 0 && base + 3 + n * 2 <= arrLen
+      decreases n - i
     {
-      let idx = @i;
-      let k = base + 3 + idx * 2;
-      if (k >= 0 && k < arrLen - 1) {
-        arraySet(arr, k, floatToBits64(arrayGet(xs, idx)));
-        arraySet(arr, k + 1, floatToBits64(arrayGet(ys, idx)))
-      } else ();
-      i <- idx + 1
+      if (i < n) {
+        let k = base + 3 + i * 2;
+        if (k >= 0 && k < arrLen - 1) {
+          arraySet(arr, k, floatToBits64(arrayGet(xs, i)));
+          arraySet(arr, k + 1, floatToBits64(arrayGet(ys, i)))
+        } else ();
+        continue(i + 1)
+      } else ()
     };
     true
   } else false
@@ -1579,26 +1521,19 @@ verified def writeRibbonWords(
     arraySet(arr, base, packI32Pair(7, n));
     arraySet(arr, base + 1, packI32Pair(col, 0));
     arraySet(arr, base + 2, floatToBits64(clamp01(baseAlpha)));
-    let pos = cell (base + 3);
-    let cur = cell samples;
-    while (match @cur { Nil -> false, _ -> true })
-      invariant @pos >= 0 && @pos <= cap
+    for (pos = base + 3, cur = samples)
+      invariant pos >= 0 && pos <= cap
     {
-      let k = @pos;
-      let nextCur = match @cur {
-        Cons((sx, sy, sw), rest) -> {
-          if (k <= cap - 3) {
-            arraySet(arr, k, floatToBits64(sx));
-            arraySet(arr, k + 1, floatToBits64(sy));
-            arraySet(arr, k + 2, floatToBits64(sw))
-          } else ();
-          rest
-        },
-        Nil -> Nil,
-      };
-      let nextK = if (k <= cap - 3) k + 3 else k;
-      pos <- nextK;
-      cur <- nextCur
+      match cur {
+        Cons((sx, sy, sw), rest) ->
+          if (pos <= cap - 3) {
+            arraySet(arr, pos, floatToBits64(sx));
+            arraySet(arr, pos + 1, floatToBits64(sy));
+            arraySet(arr, pos + 2, floatToBits64(sw));
+            continue(pos + 3, rest)
+          } else continue(pos, rest),
+        Nil -> (),
+      }
     };
     true
   } else false

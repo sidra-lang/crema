@@ -157,46 +157,50 @@ pub data Runtime model msg {
 }
 
 // Stack-safe iterative command queue runner (zero recursion, handles arbitrarily deep `CmdBatch` / `CmdEmit`)
-verified def runCmdQueue(rt: Runtime model msg, firstCmd: Cmd msg): Void = {
-  let queue: Cell (List (Cmd msg)) = cell [firstCmd];
-  while (match @queue { Nil -> false, _ -> true }) {
-    match @queue {
-      Cons(cmd, rest) -> {
-        queue <- rest;
-        match cmd {
-          CmdNone -> (),
-          CmdBatch(cs) -> queue <- listAppend(cs, @queue),
-          CmdEmit(m) -> {
-            let (mNext, nextCmd) = rt.rtCfg.appUpdate(m, @rt.rtModel);
-            rt.rtModel <- mNext;
-            rt.rtDirty <- true;
-            queue <- listAppend(@queue, [nextCmd])
-          },
-          CmdPerform(eff) -> eff(),
-          CmdScrollTo(sid, off) -> {
-            mapInsert(rt.rtScrollOffsets, sid, maxFloat(0.0, off));
+verified def runCmdQueue(rt: Runtime model msg, firstCmd: Cmd msg): Void =
+  for (queue = [firstCmd]) {
+    match queue {
+      Cons(cmd, rest) -> match cmd {
+        CmdNone -> continue(rest),
+        CmdBatch(cs) -> continue(listAppend(cs, rest)),
+        CmdEmit(m) -> {
+          let (mNext, nextCmd) = rt.rtCfg.appUpdate(m, @rt.rtModel);
+          rt.rtModel <- mNext;
+          rt.rtDirty <- true;
+          continue(listAppend(rest, [nextCmd]))
+        },
+        CmdPerform(eff) -> {
+          eff();
+          continue(rest)
+        },
+        CmdScrollTo(sid, off) -> {
+          mapInsert(rt.rtScrollOffsets, sid, maxFloat(0.0, off));
+          rt.rtDirty <- true;
+          continue(rest)
+        },
+        CmdScrollToBottom(sid) -> {
+          mapInsert(rt.rtScrollOffsets, sid, scrollPinnedSentinel());
+          rt.rtDirty <- true;
+          continue(rest)
+        },
+        CmdBlurIme -> {
+          if (strLen(@rt.rtFocusedInput) > 0) {
+            rt.rtFocusedInput <- "";
+            rt.rtInputHandler <- None;
+            rt.rtSubmitMsg <- None;
             rt.rtDirty <- true
-          },
-          CmdScrollToBottom(sid) -> {
-            mapInsert(rt.rtScrollOffsets, sid, scrollPinnedSentinel());
-            rt.rtDirty <- true
-          },
-          CmdBlurIme -> {
-            if (strLen(@rt.rtFocusedInput) > 0) {
-              rt.rtFocusedInput <- "";
-              rt.rtInputHandler <- None;
-              rt.rtSubmitMsg <- None;
-              rt.rtDirty <- true
-            } else ();
-            rt.rtHost.hbBlurIme()
-          },
-          CmdRedraw -> rt.rtDirty <- true,
-        }
+          } else ();
+          rt.rtHost.hbBlurIme();
+          continue(rest)
+        },
+        CmdRedraw -> {
+          rt.rtDirty <- true;
+          continue(rest)
+        },
       },
       Nil -> (),
     }
   }
-}
 
 pub verified def rtDispatch(rt: Runtime model msg, actionMsg: msg): Void = {
   let (mNext, cmd) = rt.rtCfg.appUpdate(actionMsg, @rt.rtModel);
@@ -273,9 +277,8 @@ pub verified def rtRenderOffscreen(rt: Runtime model msg): DrawList = {
   };
 
   // Clamp stored scroll offsets to newly computed `psMaxScroll` (preserving sticky-bottom sentinel)
-  let curS = cell res.urScrolls;
-  while (match @curS { Nil -> false, _ -> true }) {
-    match @curS {
+  for (curS = res.urScrolls) {
+    match curS {
       Cons(sz, rest) -> {
         match mapGet(rt.rtScrollOffsets, sz.psId) {
           Some(curOff) ->
@@ -284,7 +287,7 @@ pub verified def rtRenderOffscreen(rt: Runtime model msg): DrawList = {
             else (),
           None -> (),
         };
-        curS <- rest
+        continue(rest)
       },
       Nil -> (),
     }

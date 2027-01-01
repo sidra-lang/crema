@@ -192,29 +192,15 @@ pub verified def sampleFloatTrack(keys: List Keyframe, tMs: Float, fallback: Flo
   Nil -> fallback,
   Cons(first, rest) ->
     if (tMs <= first.kfTimeMs) first.kfValue
-    else {
-      let prevCell = cell first;
-      let cur = cell rest;
-      let outOpt: Cell (Option Float) = cell None;
-      while (match @cur { Nil -> false, _ -> match @outOpt { None -> true, Some(_) -> false } }) {
-        match @cur {
-          Cons(k, r) -> {
-            if (tMs <= k.kfTimeMs) {
-              let prev = @prevCell;
-              let span = maxFloat(0.0001, k.kfTimeMs - prev.kfTimeMs);
-              let u = applyEase(k.kfEase, (tMs - prev.kfTimeMs) / span);
-              outOpt <- Some(lerpFloat(prev.kfValue, k.kfValue, u))
-            } else {
-              prevCell <- k;
-              cur <- r
-            }
-          },
-          Nil -> (),
-        }
-      };
-      match @outOpt {
-        Some(v) -> v,
-        None -> (@prevCell).kfValue,
+    else for (prev = first, cur = rest) {
+      match cur {
+        Cons(k, r) ->
+          if (tMs <= k.kfTimeMs) {
+            let span = maxFloat(0.0001, k.kfTimeMs - prev.kfTimeMs);
+            let u = applyEase(k.kfEase, (tMs - prev.kfTimeMs) / span);
+            lerpFloat(prev.kfValue, k.kfValue, u)
+          } else continue(k, r),
+        Nil -> prev.kfValue,
       }
     },
 }
@@ -234,29 +220,15 @@ pub verified def sampleVec2Track(keys: List Vec2Key, tMs: Float, fallback: Vec2)
   Nil -> fallback,
   Cons(first, rest) ->
     if (tMs <= first.vkTimeMs) first.vkPos
-    else {
-      let prevCell = cell first;
-      let cur = cell rest;
-      let outOpt: Cell (Option Vec2) = cell None;
-      while (match @cur { Nil -> false, _ -> match @outOpt { None -> true, Some(_) -> false } }) {
-        match @cur {
-          Cons(k, r) -> {
-            if (tMs <= k.vkTimeMs) {
-              let prev = @prevCell;
-              let span = maxFloat(0.0001, k.vkTimeMs - prev.vkTimeMs);
-              let u = applyEase(k.vkEase, (tMs - prev.vkTimeMs) / span);
-              outOpt <- Some(vLerp(prev.vkPos, k.vkPos, u))
-            } else {
-              prevCell <- k;
-              cur <- r
-            }
-          },
-          Nil -> (),
-        }
-      };
-      match @outOpt {
-        Some(v) -> v,
-        None -> (@prevCell).vkPos,
+    else for (prev = first, cur = rest) {
+      match cur {
+        Cons(k, r) ->
+          if (tMs <= k.vkTimeMs) {
+            let span = maxFloat(0.0001, k.vkTimeMs - prev.vkTimeMs);
+            let u = applyEase(k.vkEase, (tMs - prev.vkTimeMs) / span);
+            vLerp(prev.vkPos, k.vkPos, u)
+          } else continue(k, r),
+        Nil -> prev.vkPos,
       }
     },
 }
@@ -272,31 +244,16 @@ pub verified def hitStop(startMs: Float, durationMs: Float): HitStopWindow =
   MkHitStopWindow { hsStartMs: startMs, hsDurationMs: maxFloat(0.0, durationMs) }
 
 // Maps wall-clock `elapsedMs` to `(visualTimeMs, isCurrentlyFrozen)` across sorted hit-stop windows
-pub verified def visualTimeWithHitStops(windows: List HitStopWindow, elapsedMs: Float): (Float, Bool) = {
-  let vis = cell maxFloat(0.0, elapsedMs);
-  let frozen = cell false;
-  let cur = cell windows;
-  let stop = cell false;
-  while (match @cur { Nil -> false, _ -> !(@stop) }) {
-    match @cur {
-      Cons(w, rest) -> {
-        let vNow = @vis;
-        if (w.hsDurationMs <= 0.0 || vNow <= w.hsStartMs) {
-          stop <- true
-        } else if (vNow <= w.hsStartMs + w.hsDurationMs) {
-          vis <- w.hsStartMs;
-          frozen <- true;
-          stop <- true
-        } else {
-          vis <- vNow - w.hsDurationMs;
-          cur <- rest
-        }
-      },
-      Nil -> (),
+pub verified def visualTimeWithHitStops(windows: List HitStopWindow, elapsedMs: Float): (Float, Bool) =
+  for (vis = maxFloat(0.0, elapsedMs), cur = windows) {
+    match cur {
+      Cons(w, rest) ->
+        if (w.hsDurationMs <= 0.0 || vis <= w.hsStartMs) (vis, false)
+        else if (vis <= w.hsStartMs + w.hsDurationMs) (w.hsStartMs, true)
+        else continue(vis - w.hsDurationMs, rest),
+      Nil -> (vis, false),
     }
-  };
-  (@vis, @frozen)
-}
+  }
 
 // ============================================================================
 // 3. 2-Bone Analytic Inverse Kinematics & Procedural Curves/Ribbons
@@ -336,15 +293,13 @@ pub verified def cubicBezierPoint(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, rawT: 
 pub verified def sampleCubicBezier(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, segments: Int): List Vec2 = {
   let n = maxInt(2, segments);
   let invN = 1.0 / intToFloat(n);
-  let outRev: Cell (List Vec2) = cell Nil;
-  let i = cell 0;
-  while (@i <= n) {
-    let idx = @i;
-    let t = intToFloat(idx) * invN;
-    outRev <- Cons(cubicBezierPoint(p0, p1, p2, p3, t), @outRev);
-    i <- idx + 1
+  let outRev = for (acc: List Vec2 = Nil, i = 0) {
+    if (i <= n) {
+      let t = intToFloat(i) * invN;
+      continue(Cons(cubicBezierPoint(p0, p1, p2, p3, t), acc), i + 1)
+    } else acc
   };
-  revListIter(@outRev)
+  revListIter(outRev)
 }
 
 verified def vecNthClamped(arr: MutArray Vec2, idx: Int): Vec2
@@ -364,59 +319,54 @@ pub verified def sampleCatmullRom(pts: List Vec2, subdivsPerSeg: Int): List Vec2
   if (n <= 2) pts
   else {
     let arr = arrayNew(n, vec2(0.0, 0.0));
-    let k = cell 0;
-    let cur = cell pts;
-    while (match @cur { Nil -> false, _ -> true })
-      invariant 0 <= @k && @k <= n && arrayLen(arr) == n
+    for (k = 0, cur = pts)
+      invariant 0 <= k && k <= n && arrayLen(arr) == n
     {
-      let ck = @k;
-      let nextCur = match @cur {
+      match cur {
         Cons(p, rest) -> {
-          if (ck < n) arraySet(arr, ck, p) else ();
-          rest
+          if (k < n) {
+            arraySet(arr, k, p);
+            continue(k + 1, rest)
+          } else continue(k, rest)
         },
-        Nil -> Nil,
-      };
-      k <- if (ck < n) ck + 1 else ck;
-      cur <- nextCur
+        Nil -> (),
+      }
     };
     let subs = catmullSubdivs(n - 1, subdivsPerSeg);
     let invSubs = 1.0 / intToFloat(subs);
-    let outRev: Cell (List Vec2) = cell Nil;
-    let seg = cell 0;
-    while (@seg < n - 1)
-      invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n
+    let outRev = for (acc: List Vec2 = Nil, seg = 0)
+      invariant 0 <= seg && seg <= n - 1 && arrayLen(arr) == n
     {
-      let s = @seg;
-      let p0 = vecNthClamped(arr, s - 1);
-      let p1 = vecNthClamped(arr, s);
-      let p2 = vecNthClamped(arr, s + 1);
-      let p3 = vecNthClamped(arr, s + 2);
-      let ax = 2.0 * p1.vx;
-      let bx = 0.0 - p0.vx + p2.vx;
-      let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
-      let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
-      let ay = 2.0 * p1.vy;
-      let by = 0.0 - p0.vy + p2.vy;
-      let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
-      let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
-      let stepIdx = cell 0;
-      let maxStep = if (s == n - 2) subs else subs - 1;
-      while (@stepIdx <= maxStep)
-        invariant 0 <= @stepIdx && @stepIdx <= maxStep + 1
-      {
-        let st = @stepIdx;
-        let t = intToFloat(st) * invSubs;
-        let t2 = t * t;
-        let t3 = t2 * t;
-        let rx = 0.5 * (ax + bx * t + cx * t2 + dx * t3);
-        let ry = 0.5 * (ay + by * t + cy * t2 + dy * t3);
-        outRev <- Cons(vec2(rx, ry), @outRev);
-        stepIdx <- st + 1
-      };
-      seg <- s + 1
+      if (seg < n - 1) {
+        let p0 = vecNthClamped(arr, seg - 1);
+        let p1 = vecNthClamped(arr, seg);
+        let p2 = vecNthClamped(arr, seg + 1);
+        let p3 = vecNthClamped(arr, seg + 2);
+        let ax = 2.0 * p1.vx;
+        let bx = 0.0 - p0.vx + p2.vx;
+        let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
+        let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
+        let ay = 2.0 * p1.vy;
+        let by = 0.0 - p0.vy + p2.vy;
+        let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
+        let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
+        let maxStep = if (seg == n - 2) subs else subs - 1;
+        let nextAcc = for (innerAcc = acc, stepIdx = 0)
+          invariant 0 <= stepIdx && stepIdx <= maxStep + 1
+        {
+          if (stepIdx <= maxStep) {
+            let t = intToFloat(stepIdx) * invSubs;
+            let t2 = t * t;
+            let t3 = t2 * t;
+            let rx = 0.5 * (ax + bx * t + cx * t2 + dx * t3);
+            let ry = 0.5 * (ay + by * t + cy * t2 + dy * t3);
+            continue(Cons(vec2(rx, ry), innerAcc), stepIdx + 1)
+          } else innerAcc
+        };
+        continue(nextAcc, seg + 1)
+      } else acc
     };
-    revListIter(@outRev)
+    revListIter(outRev)
   }
 }
 
@@ -425,47 +375,43 @@ pub verified def buildTaperedPolygon(centerline: List Vec2, startHalfW: Float, e
   if (n < 2) Nil
   else {
     let arr = arrayNew(n, vec2(0.0, 0.0));
-    let k = cell 0;
-    let cur = cell centerline;
-    while (match @cur { Nil -> false, _ -> true })
-      invariant 0 <= @k && @k <= n && arrayLen(arr) == n
+    for (k = 0, cur = centerline)
+      invariant 0 <= k && k <= n && arrayLen(arr) == n
     {
-      let ck = @k;
-      let nextCur = match @cur {
+      match cur {
         Cons(p, rest) -> {
-          if (ck < n) arraySet(arr, ck, p) else ();
-          rest
+          if (k < n) {
+            arraySet(arr, k, p);
+            continue(k + 1, rest)
+          } else continue(k, rest)
         },
-        Nil -> Nil,
-      };
-      k <- if (ck < n) ck + 1 else ck;
-      cur <- nextCur
+        Nil -> (),
+      }
     };
     let invNm1 = 1.0 / intToFloat(maxInt(1, n - 1));
     let dW = endHalfW - startHalfW;
-    let leftRev: Cell (List Vec2) = cell Nil;
-    let rightList: Cell (List Vec2) = cell Nil;
-    let i = cell 0;
-    while (@i < n)
-      invariant 0 <= @i && @i <= n && arrayLen(arr) == n
+    for (leftRev: List Vec2 = Nil, rightList: List Vec2 = Nil, i = 0)
+      invariant 0 <= i && i <= n && arrayLen(arr) == n
     {
-      let idx = @i;
-      let pPrev = vecNthClamped(arr, idx - 1);
-      let pCur = vecNthClamped(arr, idx);
-      let pNext = vecNthClamped(arr, idx + 1);
-      let tdx = pNext.vx - pPrev.vx;
-      let tdy = pNext.vy - pPrev.vy;
-      let tl = sqrt(tdx * tdx + tdy * tdy);
-      let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
-      let ny = if (tl < 0.000001) 0.0 else tdx / tl;
-      let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
-      let ox = nx * hw;
-      let oy = ny * hw;
-      leftRev <- Cons(vec2(pCur.vx + ox, pCur.vy + oy), @leftRev);
-      rightList <- Cons(vec2(pCur.vx - ox, pCur.vy - oy), @rightList);
-      i <- idx + 1
-    };
-    listAppend(revListIter(@leftRev), @rightList)
+      if (i < n) {
+        let pPrev = vecNthClamped(arr, i - 1);
+        let pCur = vecNthClamped(arr, i);
+        let pNext = vecNthClamped(arr, i + 1);
+        let tdx = pNext.vx - pPrev.vx;
+        let tdy = pNext.vy - pPrev.vy;
+        let tl = sqrt(tdx * tdx + tdy * tdy);
+        let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
+        let ny = if (tl < 0.000001) 0.0 else tdx / tl;
+        let hw = startHalfW + dW * (intToFloat(i) * invNm1);
+        let ox = nx * hw;
+        let oy = ny * hw;
+        continue(
+          Cons(vec2(pCur.vx + ox, pCur.vy + oy), leftRev),
+          Cons(vec2(pCur.vx - ox, pCur.vy - oy), rightList),
+          i + 1
+        )
+      } else listAppend(revListIter(leftRev), rightList)
+    }
   }
 }
 
@@ -495,18 +441,18 @@ verified def fillCatmullSegment(
 = {
   let remaining = sampleCount - outStart;
   let count = if (stepCount < remaining) stepCount else remaining;
-  let stepIdx = cell 0;
-  while (@stepIdx < count)
-    invariant 0 <= @stepIdx && @stepIdx <= count
+  for (stepIdx = 0)
+    invariant 0 <= stepIdx && stepIdx <= count
     invariant arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount
-    decreases count - @stepIdx
+    decreases count - stepIdx
   {
-    let st = @stepIdx;
-    let oi = outStart + st;
-    let t = intToFloat(st) * invSubs;
-    arraySet(cxArr, oi, catmullCoord(ax, bx, cx, dx, t));
-    arraySet(cyArr, oi, catmullCoord(ay, by, cy, dy, t));
-    stepIdx <- st + 1
+    if (stepIdx < count) {
+      let oi = outStart + stepIdx;
+      let t = intToFloat(stepIdx) * invSubs;
+      arraySet(cxArr, oi, catmullCoord(ax, bx, cx, dx, t));
+      arraySet(cyArr, oi, catmullCoord(ay, by, cy, dy, t));
+      continue(stepIdx + 1)
+    } else ()
   };
   outStart + count
 }
@@ -525,21 +471,18 @@ pub verified def drawCatmullTapered(
   if (n < 2) ()
   else {
     let arr = arrayNew(n, vec2(0.0, 0.0));
-    let k = cell 0;
-    let cur = cell pts;
-    while (match @cur { Nil -> false, _ -> true })
-      invariant 0 <= @k && @k <= n && arrayLen(arr) == n
+    for (k = 0, cur = pts)
+      invariant 0 <= k && k <= n && arrayLen(arr) == n
     {
-      let ck = @k;
-      let nextCur = match @cur {
+      match cur {
         Cons(p, rest) -> {
-          if (ck < n) arraySet(arr, ck, p) else ();
-          rest
+          if (k < n) {
+            arraySet(arr, k, p);
+            continue(k + 1, rest)
+          } else continue(k, rest)
         },
-        Nil -> Nil,
-      };
-      k <- if (ck < n) ck + 1 else ck;
-      cur <- nextCur
+        Nil -> (),
+      }
     };
     let segs = n - 1;
     let subs = if (n == 2) 1 else catmullSubdivs(segs, subdivsPerSeg);
@@ -556,30 +499,29 @@ pub verified def drawCatmullTapered(
         arraySet(cyArr, 1, p1.vy)
       } else {
         let invSubs = 1.0 / intToFloat(subs);
-        let outIdx = cell 0;
-        let seg = cell 0;
-        while (@seg < n - 1)
-          invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && @outIdx >= 0 && @outIdx <= sampleCount
+        for (outIdx = 0, seg = 0)
+          invariant 0 <= seg && seg <= n - 1 && arrayLen(arr) == n && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && outIdx >= 0 && outIdx <= sampleCount
         {
-          let s = @seg;
-          let p0 = vecNthClamped(arr, s - 1);
-          let p1 = vecNthClamped(arr, s);
-          let p2 = vecNthClamped(arr, s + 1);
-          let p3 = vecNthClamped(arr, s + 2);
-          let ax = 2.0 * p1.vx;
-          let bx = 0.0 - p0.vx + p2.vx;
-          let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
-          let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
-          let ay = 2.0 * p1.vy;
-          let by = 0.0 - p0.vy + p2.vy;
-          let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
-          let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
-          let stepCount = if (s == n - 2) subs + 1 else subs;
-          outIdx <- fillCatmullSegment(
-            cxArr, cyArr, sampleCount, @outIdx, stepCount, invSubs,
-            ax, bx, cx, dx, ay, by, cy, dy
-          );
-          seg <- s + 1
+          if (seg < n - 1) {
+            let p0 = vecNthClamped(arr, seg - 1);
+            let p1 = vecNthClamped(arr, seg);
+            let p2 = vecNthClamped(arr, seg + 1);
+            let p3 = vecNthClamped(arr, seg + 2);
+            let ax = 2.0 * p1.vx;
+            let bx = 0.0 - p0.vx + p2.vx;
+            let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
+            let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
+            let ay = 2.0 * p1.vy;
+            let by = 0.0 - p0.vy + p2.vy;
+            let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
+            let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
+            let stepCount = if (seg == n - 2) subs + 1 else subs;
+            let nextOut = fillCatmullSegment(
+              cxArr, cyArr, sampleCount, outIdx, stepCount, invSubs,
+              ax, bx, cx, dx, ay, by, cy, dy
+            );
+            continue(nextOut, seg + 1)
+          } else ()
         }
       };
       let invNm1 = 1.0 / intToFloat(sampleCount - 1);
@@ -590,74 +532,85 @@ pub verified def drawCatmullTapered(
         // translucent ribbons take the single-polygon path below to prevent overlap double-blending).
         let qx = arrayNew(4, 0.0);
         let qy = arrayNew(4, 0.0);
-        let lxPrev = cell 0.0;
-        let lyPrev = cell 0.0;
-        let rxPrev = cell 0.0;
-        let ryPrev = cell 0.0;
-        let i = cell 0;
-        while (@i < sampleCount)
-          invariant 0 <= @i && @i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(qx) == 4 && arrayLen(qy) == 4
-          decreases sampleCount - @i
+        for (lxPrev = 0.0, lyPrev = 0.0, rxPrev = 0.0, ryPrev = 0.0, i = 0)
+          invariant 0 <= i && i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(qx) == 4 && arrayLen(qy) == 4
+          decreases sampleCount - i
         {
-          let idx = @i;
-          let iPrev = if (idx > 0) idx - 1 else 0;
-          let iNext = if (idx + 1 < sampleCount) idx + 1 else sampleCount - 1;
-          let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
-          let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
-          let tl = sqrt(tdx * tdx + tdy * tdy);
-          let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
-          let ny = if (tl < 0.000001) 0.0 else tdx / tl;
-          let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
-          let cx0 = arrayGet(cxArr, idx);
-          let cy0 = arrayGet(cyArr, idx);
-          let lx = cx0 + nx * hw;
-          let ly = cy0 + ny * hw;
-          let rx = cx0 - nx * hw;
-          let ry = cy0 - ny * hw;
-          if (idx > 0) {
-            arraySet(qx, 0, @lxPrev); arraySet(qy, 0, @lyPrev);
-            arraySet(qx, 1, lx); arraySet(qy, 1, ly);
-            arraySet(qx, 2, rx); arraySet(qy, 2, ry);
-            arraySet(qx, 3, @rxPrev); arraySet(qy, 3, @ryPrev);
-            drawPolygonXY(dl, qx, qy, 4, fillCol, 0, 0.0)
-          } else ();
-          lxPrev <- lx; lyPrev <- ly;
-          rxPrev <- rx; ryPrev <- ry;
-          i <- idx + 1
+          if (i < sampleCount) {
+            let iPrev = if (i > 0) i - 1 else 0;
+            let iNext = if (i + 1 < sampleCount) i + 1 else sampleCount - 1;
+            let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
+            let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
+            let tl = sqrt(tdx * tdx + tdy * tdy);
+            let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
+            let ny = if (tl < 0.000001) 0.0 else tdx / tl;
+            let hw = startHalfW + dW * (intToFloat(i) * invNm1);
+            let cx0 = arrayGet(cxArr, i);
+            let cy0 = arrayGet(cyArr, i);
+            let lx = cx0 + nx * hw;
+            let ly = cy0 + ny * hw;
+            let rx = cx0 - nx * hw;
+            let ry = cy0 - ny * hw;
+            if (i > 0) {
+              arraySet(qx, 0, lxPrev); arraySet(qy, 0, lyPrev);
+              arraySet(qx, 1, lx); arraySet(qy, 1, ly);
+              arraySet(qx, 2, rx); arraySet(qy, 2, ry);
+              arraySet(qx, 3, rxPrev); arraySet(qy, 3, ryPrev);
+              drawPolygonXY(dl, qx, qy, 4, fillCol, 0, 0.0)
+            } else ();
+            continue(lx, ly, rx, ry, i + 1)
+          } else ()
         }
       } else {
-        let polyN = sampleCount * 2;
-        let pxArr = arrayNew(polyN, 0.0);
-        let pyArr = arrayNew(polyN, 0.0);
-        let i = cell 0;
-        while (@i < sampleCount)
-          invariant 0 <= @i && @i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(pxArr) == polyN && arrayLen(pyArr) == polyN
-          decreases sampleCount - @i
-        {
-          let idx = @i;
-          let iPrev = if (idx > 0) idx - 1 else 0;
-          let iNext = if (idx + 1 < sampleCount) idx + 1 else sampleCount - 1;
-          let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
-          let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
-          let tl = sqrt(tdx * tdx + tdy * tdy);
-          let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
-          let ny = if (tl < 0.000001) 0.0 else tdx / tl;
-          let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
-          let ox = nx * hw;
-          let oy = ny * hw;
-          let cx0 = arrayGet(cxArr, idx);
-          let cy0 = arrayGet(cyArr, idx);
-          arraySet(pxArr, idx, cx0 + ox);
-          arraySet(pyArr, idx, cy0 + oy);
-          let rIdx = polyN - 1 - idx;
-          arraySet(pxArr, rIdx, cx0 - ox);
-          arraySet(pyArr, rIdx, cy0 - oy);
-          i <- idx + 1
-        };
-        drawPolygonXY(dl, pxArr, pyArr, polyN, fillCol, strokeCol, strokeW)
+        drawCatmullRibbonPoly(dl, cxArr, cyArr, sampleCount, startHalfW, dW, invNm1, fillCol, strokeCol, strokeW)
       }
     } else ()
   }
+}
+
+verified def drawCatmullRibbonPoly(
+  dl: DrawList,
+  cxArr: MutArray Float,
+  cyArr: MutArray Float,
+  sampleCount: Int,
+  startHalfW: Float,
+  dW: Float,
+  invNm1: Float,
+  fillCol: Int,
+  strokeCol: Int,
+  strokeW: Float
+): Void
+  requires sampleCount >= 2 && sampleCount <= 268435456 && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount
+= {
+  let polyN = sampleCount * 2;
+  let pxArr = arrayNew(polyN, 0.0);
+  let pyArr = arrayNew(polyN, 0.0);
+  for (i = 0)
+    invariant 0 <= i && i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(pxArr) == polyN && arrayLen(pyArr) == polyN
+    decreases sampleCount - i
+  {
+    if (i < sampleCount) {
+      let iPrev = if (i > 0) i - 1 else 0;
+      let iNext = if (i + 1 < sampleCount) i + 1 else sampleCount - 1;
+      let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
+      let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
+      let tl = sqrt(tdx * tdx + tdy * tdy);
+      let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
+      let ny = if (tl < 0.000001) 0.0 else tdx / tl;
+      let hw = startHalfW + dW * (intToFloat(i) * invNm1);
+      let ox = nx * hw;
+      let oy = ny * hw;
+      let cx0 = arrayGet(cxArr, i);
+      let cy0 = arrayGet(cyArr, i);
+      arraySet(pxArr, i, cx0 + ox);
+      arraySet(pyArr, i, cy0 + oy);
+      let rIdx = polyN - 1 - i;
+      arraySet(pxArr, rIdx, cx0 - ox);
+      arraySet(pyArr, rIdx, cy0 - oy);
+      continue(i + 1)
+    } else ()
+  };
+  drawPolygonXY(dl, pxArr, pyArr, polyN, fillCol, strokeCol, strokeW)
 }
 
 // ============================================================================
@@ -703,46 +656,42 @@ verified def hash01(seed: Int, idx: Int, salt: Int): Float = {
 
 pub verified def spawnBurst2D(cfg: BurstConfig): List Particle2D = {
   let count = clampInt(0, 256, cfg.bcCount);
-  let outRev: Cell (List Particle2D) = cell Nil;
-  let i = cell 0;
-  while (@i < count) {
-    let idx = @i;
-    let rAng = hash01(cfg.bcSeed, idx, 1) - 0.5;
-    let rSpd = hash01(cfg.bcSeed, idx, 2);
-    let rRad = hash01(cfg.bcSeed, idx, 3);
-    let rLife = 0.75 + 0.5 * hash01(cfg.bcSeed, idx, 4);
-    let ang = cfg.bcBaseAngleRad + rAng * cfg.bcSpreadRad;
-    let spd = lerpFloat(cfg.bcMinSpeed, cfg.bcMaxSpeed, rSpd);
-    let p = MkParticle2D {
-      ptPos: cfg.bcOrigin,
-      ptVel: vec2(cos(ang) * spd, sin(ang) * spd),
-      ptRadius: lerpFloat(cfg.bcMinRadius, cfg.bcMaxRadius, rRad),
-      ptAge: 0.0,
-      ptLife: maxFloat(0.05, cfg.bcLifeSec * rLife),
-      ptDrag: cfg.bcDrag,
-      ptGravity: cfg.bcGravity,
-      ptColor: cfg.bcColor,
-    };
-    outRev <- Cons(p, @outRev);
-    i <- idx + 1
+  let outRev = for (acc: List Particle2D = Nil, i = 0) {
+    if (i < count) {
+      let rAng = hash01(cfg.bcSeed, i, 1) - 0.5;
+      let rSpd = hash01(cfg.bcSeed, i, 2);
+      let rRad = hash01(cfg.bcSeed, i, 3);
+      let rLife = 0.75 + 0.5 * hash01(cfg.bcSeed, i, 4);
+      let ang = cfg.bcBaseAngleRad + rAng * cfg.bcSpreadRad;
+      let spd = lerpFloat(cfg.bcMinSpeed, cfg.bcMaxSpeed, rSpd);
+      let p = MkParticle2D {
+        ptPos: cfg.bcOrigin,
+        ptVel: vec2(cos(ang) * spd, sin(ang) * spd),
+        ptRadius: lerpFloat(cfg.bcMinRadius, cfg.bcMaxRadius, rRad),
+        ptAge: 0.0,
+        ptLife: maxFloat(0.05, cfg.bcLifeSec * rLife),
+        ptDrag: cfg.bcDrag,
+        ptGravity: cfg.bcGravity,
+        ptColor: cfg.bcColor,
+      };
+      continue(Cons(p, acc), i + 1)
+    } else acc
   };
-  revListIter(@outRev)
+  revListIter(outRev)
 }
 
 pub verified def stepParticles2D(ps: List Particle2D, dtSec: Float): List Particle2D = {
   let dt = clampFloat(0.0, 0.1, dtSec);
   let damp = maxFloat(0.0, 1.0 - 3.0 * dt);
-  let outRev: Cell (List Particle2D) = cell Nil;
-  let cur = cell ps;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
+  let outRev = for (acc: List Particle2D = Nil, cur = ps) {
+    match cur {
       Cons(p, rest) -> {
         let nextAge = p.ptAge + dt;
         if (nextAge < p.ptLife) {
           let mul = if (p.ptDrag > 0.0) maxFloat(0.0, 1.0 - p.ptDrag * dt) else damp;
           let nvx = p.ptVel.vx * mul;
           let nvy = p.ptVel.vy * mul + p.ptGravity * dt;
-          outRev <- Cons(MkParticle2D {
+          continue(Cons(MkParticle2D {
             ptPos: vec2(p.ptPos.vx + p.ptVel.vx * dt, p.ptPos.vy + p.ptVel.vy * dt),
             ptVel: vec2(nvx, nvy),
             ptRadius: p.ptRadius,
@@ -751,27 +700,24 @@ pub verified def stepParticles2D(ps: List Particle2D, dtSec: Float): List Partic
             ptDrag: p.ptDrag,
             ptGravity: p.ptGravity,
             ptColor: p.ptColor,
-          }, @outRev)
-        } else ();
-        cur <- rest
+          }, acc), rest)
+        } else continue(acc, rest)
       },
-      Nil -> (),
+      Nil -> acc,
     }
   };
-  revListIter(@outRev)
+  revListIter(outRev)
 }
 
-pub verified def drawParticles2D(dl: DrawList, ps: List Particle2D): Void = {
-  let cur = cell ps;
-  while (match @cur { Nil -> false, _ -> true }) {
-    match @cur {
+pub verified def drawParticles2D(dl: DrawList, ps: List Particle2D): Void =
+  for (cur = ps) {
+    match cur {
       Cons(p, rest) -> {
         let rem = clamp01(1.0 - p.ptAge / maxFloat(0.01, p.ptLife));
         let r = p.ptRadius * (0.45 + 0.55 * rem);
         drawCircle(dl, p.ptPos.vx, p.ptPos.vy, r, withAlpha(p.ptColor, rem * 0.9), 0, 0.0);
-        cur <- rest
+        continue(rest)
       },
       Nil -> (),
     }
   }
-}
