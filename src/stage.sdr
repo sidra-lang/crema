@@ -6,11 +6,11 @@ use std.option.{Option, Some, None}
 use std.list.listAppend
 use std.control.{len, map}
 use crema.gfx.{
-    Vec2, MkVec2, vec2, vAdd, vSub, vScale, vLen, vNorm, vLerp,
-    Rect, Color, withAlpha, DrawList,
-    sin, cos, acos, atan2, sqrt, exp, pi,
-    absFloat, minInt, maxInt, clampInt, minFloat, maxFloat, clampFloat, clamp01, lerpFloat,
-    drawCircle, drawPolygonXY, pushTransform, popTransform, revListIter
+  Vec2, MkVec2, vec2, vAdd, vSub, vScale, vLen, vNorm, vLerp,
+  Rect, Color, withAlpha, DrawList,
+  sin, cos, acos, atan2, sqrt, exp, pi,
+  absFloat, minInt, maxInt, clampInt, minFloat, maxFloat, clampFloat, clamp01, lerpFloat,
+  drawCircle, drawPolygonXY, pushTransform, popTransform, revListIter
 }
 
 // ============================================================================
@@ -18,128 +18,128 @@ use crema.gfx.{
 // ============================================================================
 
 pub data Camera2D {
-    MkCamera2D {
-        camX: Float,
-        camY: Float,
-        camTargetX: Float,
-        camTargetY: Float,
-        camZoom: Float,
-        camMinZoom: Float,
-        camMaxZoom: Float,
-        camTrauma: Float,
-        camClockSec: Float,
-    },
+  MkCamera2D {
+    camX: Float,
+    camY: Float,
+    camTargetX: Float,
+    camTargetY: Float,
+    camZoom: Float,
+    camMinZoom: Float,
+    camMaxZoom: Float,
+    camTrauma: Float,
+    camClockSec: Float,
+  },
 }
 
 pub verified def cameraNew(x: Float, y: Float, zoom: Float): Camera2D = MkCamera2D {
-    camX: x,
-    camY: y,
-    camTargetX: x,
-    camTargetY: y,
-    camZoom: clampFloat(0.2, 5.0, zoom),
-    camMinZoom: 0.4,
-    camMaxZoom: 2.5,
-    camTrauma: 0.0,
-    camClockSec: 0.0,
+  camX: x,
+  camY: y,
+  camTargetX: x,
+  camTargetY: y,
+  camZoom: clampFloat(0.2, 5.0, zoom),
+  camMinZoom: 0.4,
+  camMaxZoom: 2.5,
+  camTrauma: 0.0,
+  camClockSec: 0.0,
 }
 
 pub verified def cameraSetTarget(c: Camera2D, tx: Float, ty: Float): Camera2D = MkCamera2D {
-    camX: c.camX, camY: c.camY,
-    camTargetX: tx, camTargetY: ty,
-    camZoom: c.camZoom, camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
-    camTrauma: c.camTrauma, camClockSec: c.camClockSec,
+  camX: c.camX, camY: c.camY,
+  camTargetX: tx, camTargetY: ty,
+  camZoom: c.camZoom, camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
+  camTrauma: c.camTrauma, camClockSec: c.camClockSec,
 }
 
 pub verified def cameraSnap(c: Camera2D, x: Float, y: Float): Camera2D = MkCamera2D {
-    camX: x, camY: y,
-    camTargetX: x, camTargetY: y,
-    camZoom: c.camZoom, camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
-    camTrauma: c.camTrauma, camClockSec: c.camClockSec,
+  camX: x, camY: y,
+  camTargetX: x, camTargetY: y,
+  camZoom: c.camZoom, camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
+  camTrauma: c.camTrauma, camClockSec: c.camClockSec,
 }
 
 pub verified def cameraPan(c: Camera2D, dxScreen: Float, dyScreen: Float): Camera2D = {
-    let invZ = 1.0 / maxFloat(0.05, c.camZoom);
-    let nx = c.camTargetX - dxScreen * invZ;
-    let ny = c.camTargetY - dyScreen * invZ;
-    MkCamera2D {
-        camX: c.camX - dxScreen * invZ,
-        camY: c.camY - dyScreen * invZ,
-        camTargetX: nx,
-        camTargetY: ny,
-        camZoom: c.camZoom, camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
-        camTrauma: c.camTrauma, camClockSec: c.camClockSec,
-    }
+  let invZ = 1.0 / maxFloat(0.05, c.camZoom);
+  let nx = c.camTargetX - dxScreen * invZ;
+  let ny = c.camTargetY - dyScreen * invZ;
+  MkCamera2D {
+    camX: c.camX - dxScreen * invZ,
+    camY: c.camY - dyScreen * invZ,
+    camTargetX: nx,
+    camTargetY: ny,
+    camZoom: c.camZoom, camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
+    camTrauma: c.camTrauma, camClockSec: c.camClockSec,
+  }
 }
 
 pub verified def cameraZoomBy(c: Camera2D, factor: Float): Camera2D = MkCamera2D {
-    camX: c.camX, camY: c.camY,
-    camTargetX: c.camTargetX, camTargetY: c.camTargetY,
-    camZoom: clampFloat(c.camMinZoom, c.camMaxZoom, c.camZoom * factor),
-    camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
-    camTrauma: c.camTrauma, camClockSec: c.camClockSec,
+  camX: c.camX, camY: c.camY,
+  camTargetX: c.camTargetX, camTargetY: c.camTargetY,
+  camZoom: clampFloat(c.camMinZoom, c.camMaxZoom, c.camZoom * factor),
+  camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
+  camTrauma: c.camTrauma, camClockSec: c.camClockSec,
 }
 
 pub verified def cameraAddTrauma(c: Camera2D, delta: Float): Camera2D = MkCamera2D {
-    camX: c.camX, camY: c.camY,
-    camTargetX: c.camTargetX, camTargetY: c.camTargetY,
-    camZoom: c.camZoom, camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
-    camTrauma: clamp01(c.camTrauma + maxFloat(0.0, delta)),
-    camClockSec: c.camClockSec,
+  camX: c.camX, camY: c.camY,
+  camTargetX: c.camTargetX, camTargetY: c.camTargetY,
+  camZoom: c.camZoom, camMinZoom: c.camMinZoom, camMaxZoom: c.camMaxZoom,
+  camTrauma: clamp01(c.camTrauma + maxFloat(0.0, delta)),
+  camClockSec: c.camClockSec,
 }
 
 pub verified def cameraStep(c: Camera2D, dtSec: Float, stiffness: Float, reducedMotion: Bool): Camera2D = {
-    let dt = clampFloat(0.0, 0.25, dtSec);
-    let alpha = if (reducedMotion) 1.0 else 1.0 - exp((0.0 - maxFloat(0.5, stiffness)) * dt);
-    let nextTrauma = if (reducedMotion) 0.0 else maxFloat(0.0, c.camTrauma - dt * 1.8);
-    MkCamera2D {
-        camX: lerpFloat(c.camX, c.camTargetX, alpha),
-        camY: lerpFloat(c.camY, c.camTargetY, alpha),
-        camTargetX: c.camTargetX,
-        camTargetY: c.camTargetY,
-        camZoom: c.camZoom,
-        camMinZoom: c.camMinZoom,
-        camMaxZoom: c.camMaxZoom,
-        camTrauma: nextTrauma,
-        camClockSec: c.camClockSec + dt,
-    }
+  let dt = clampFloat(0.0, 0.25, dtSec);
+  let alpha = if (reducedMotion) 1.0 else 1.0 - exp((0.0 - maxFloat(0.5, stiffness)) * dt);
+  let nextTrauma = if (reducedMotion) 0.0 else maxFloat(0.0, c.camTrauma - dt * 1.8);
+  MkCamera2D {
+    camX: lerpFloat(c.camX, c.camTargetX, alpha),
+    camY: lerpFloat(c.camY, c.camTargetY, alpha),
+    camTargetX: c.camTargetX,
+    camTargetY: c.camTargetY,
+    camZoom: c.camZoom,
+    camMinZoom: c.camMinZoom,
+    camMaxZoom: c.camMaxZoom,
+    camTrauma: nextTrauma,
+    camClockSec: c.camClockSec + dt,
+  }
 }
 
 pub verified def cameraShakeOffset(c: Camera2D, reducedMotion: Bool): Vec2 =
-    if (reducedMotion || c.camTrauma <= 0.001) vec2(0.0, 0.0)
-    else {
-        let mag = c.camTrauma * c.camTrauma * 14.0;
-        let t = c.camClockSec;
-        vec2(sin(t * 47.0) * mag, cos(t * 61.0 + 0.9) * mag * 0.75)
-    }
+  if (reducedMotion || c.camTrauma <= 0.001) vec2(0.0, 0.0)
+  else {
+    let mag = c.camTrauma * c.camTrauma * 14.0;
+    let t = c.camClockSec;
+    vec2(sin(t * 47.0) * mag, cos(t * 61.0 + 0.9) * mag * 0.75)
+  }
 
 pub verified def worldToScreen(c: Camera2D, vp: Rect, worldPt: Vec2, reducedMotion: Bool): Vec2 = {
-    let shake = cameraShakeOffset(c, reducedMotion);
-    let cx = vp.rx + vp.rw * 0.5 + shake.vx;
-    let cy = vp.ry + vp.rh * 0.5 + shake.vy;
-    vec2(
-        cx + (worldPt.vx - c.camX) * c.camZoom,
-        cy + (worldPt.vy - c.camY) * c.camZoom
-    )
+  let shake = cameraShakeOffset(c, reducedMotion);
+  let cx = vp.rx + vp.rw * 0.5 + shake.vx;
+  let cy = vp.ry + vp.rh * 0.5 + shake.vy;
+  vec2(
+    cx + (worldPt.vx - c.camX) * c.camZoom,
+    cy + (worldPt.vy - c.camY) * c.camZoom
+  )
 }
 
 pub verified def screenToWorld(c: Camera2D, vp: Rect, screenPt: Vec2, reducedMotion: Bool): Vec2 = {
-    let shake = cameraShakeOffset(c, reducedMotion);
-    let cx = vp.rx + vp.rw * 0.5 + shake.vx;
-    let cy = vp.ry + vp.rh * 0.5 + shake.vy;
-    let invZ = 1.0 / maxFloat(0.05, c.camZoom);
-    vec2(
-        c.camX + (screenPt.vx - cx) * invZ,
-        c.camY + (screenPt.vy - cy) * invZ
-    )
+  let shake = cameraShakeOffset(c, reducedMotion);
+  let cx = vp.rx + vp.rw * 0.5 + shake.vx;
+  let cy = vp.ry + vp.rh * 0.5 + shake.vy;
+  let invZ = 1.0 / maxFloat(0.05, c.camZoom);
+  vec2(
+    c.camX + (screenPt.vx - cx) * invZ,
+    c.camY + (screenPt.vy - cy) * invZ
+  )
 }
 
 pub verified def withCameraTransform(dl: DrawList, c: Camera2D, vp: Rect, reducedMotion: Bool, drawWorld: () -> Void): Void = {
-    let shake = cameraShakeOffset(c, reducedMotion);
-    let cx = vp.rx + vp.rw * 0.5 + shake.vx;
-    let cy = vp.ry + vp.rh * 0.5 + shake.vy;
-    pushTransform(dl, cx - c.camX * c.camZoom, cy - c.camY * c.camZoom, c.camZoom, c.camZoom, 0.0);
-    drawWorld();
-    popTransform(dl)
+  let shake = cameraShakeOffset(c, reducedMotion);
+  let cx = vp.rx + vp.rw * 0.5 + shake.vx;
+  let cy = vp.ry + vp.rh * 0.5 + shake.vy;
+  pushTransform(dl, cx - c.camX * c.camZoom, cy - c.camY * c.camZoom, c.camZoom, c.camZoom, 0.0);
+  drawWorld();
+  popTransform(dl)
 }
 
 // ============================================================================
@@ -147,155 +147,155 @@ pub verified def withCameraTransform(dl: DrawList, c: Camera2D, vp: Rect, reduce
 // ============================================================================
 
 pub data Ease {
-    EaseStep,
-    EaseLinear,
-    EaseInQuad,
-    EaseOutQuad,
-    EaseInOutCubic,
-    EaseOutBack,
+  EaseStep,
+  EaseLinear,
+  EaseInQuad,
+  EaseOutQuad,
+  EaseInOutCubic,
+  EaseOutBack,
 }
 
 pub verified def applyEase(e: Ease, rawT: Float): Float = {
-    let t = clamp01(rawT);
-    match e {
-        EaseStep -> if (t < 1.0) 0.0 else 1.0,
-        EaseLinear -> t,
-        EaseInQuad -> t * t,
-        EaseOutQuad -> 1.0 - (1.0 - t) * (1.0 - t),
-        EaseInOutCubic ->
-            if (t < 0.5) 4.0 * t * t * t
-            else {
-                let u = -2.0 * t + 2.0;
-                1.0 - (u * u * u) * 0.5
-            },
-        EaseOutBack -> {
-            let c1 = 1.70158;
-            let c3 = c1 + 1.0;
-            let u = t - 1.0;
-            1.0 + c3 * u * u * u + c1 * u * u
-        },
-    }
+  let t = clamp01(rawT);
+  match e {
+    EaseStep -> if (t < 1.0) 0.0 else 1.0,
+    EaseLinear -> t,
+    EaseInQuad -> t * t,
+    EaseOutQuad -> 1.0 - (1.0 - t) * (1.0 - t),
+    EaseInOutCubic ->
+      if (t < 0.5) 4.0 * t * t * t
+      else {
+        let u = -2.0 * t + 2.0;
+        1.0 - (u * u * u) * 0.5
+      },
+    EaseOutBack -> {
+      let c1 = 1.70158;
+      let c3 = c1 + 1.0;
+      let u = t - 1.0;
+      1.0 + c3 * u * u * u + c1 * u * u
+    },
+  }
 }
 
 pub data Keyframe {
-    MkKeyframe {
-        kfTimeMs: Float,
-        kfValue: Float,
-        kfEase: Ease,
-    },
+  MkKeyframe {
+    kfTimeMs: Float,
+    kfValue: Float,
+    kfEase: Ease,
+  },
 }
 
 pub verified def kf(timeMs: Float, value: Float, ease: Ease): Keyframe =
-    MkKeyframe { kfTimeMs: timeMs, kfValue: value, kfEase: ease }
+  MkKeyframe { kfTimeMs: timeMs, kfValue: value, kfEase: ease }
 
 pub verified def sampleFloatTrack(keys: List Keyframe, tMs: Float, fallback: Float): Float = match keys {
-    Nil -> fallback,
-    Cons(first, rest) ->
-        if (tMs <= first.kfTimeMs) first.kfValue
-        else {
-            let prevCell = cell first;
-            let cur = cell rest;
-            let outOpt: Cell (Option Float) = cell None;
-            while (match @cur { Nil -> false, _ -> match @outOpt { None -> true, Some(_) -> false } }) {
-                match @cur {
-                    Cons(k, r) -> {
-                        if (tMs <= k.kfTimeMs) {
-                            let prev = @prevCell;
-                            let span = maxFloat(0.0001, k.kfTimeMs - prev.kfTimeMs);
-                            let u = applyEase(k.kfEase, (tMs - prev.kfTimeMs) / span);
-                            outOpt <- Some(lerpFloat(prev.kfValue, k.kfValue, u))
-                        } else {
-                            prevCell <- k;
-                            cur <- r
-                        }
-                    },
-                    Nil -> (),
-                }
-            };
-            match @outOpt {
-                Some(v) -> v,
-                None -> (@prevCell).kfValue,
+  Nil -> fallback,
+  Cons(first, rest) ->
+    if (tMs <= first.kfTimeMs) first.kfValue
+    else {
+      let prevCell = cell first;
+      let cur = cell rest;
+      let outOpt: Cell (Option Float) = cell None;
+      while (match @cur { Nil -> false, _ -> match @outOpt { None -> true, Some(_) -> false } }) {
+        match @cur {
+          Cons(k, r) -> {
+            if (tMs <= k.kfTimeMs) {
+              let prev = @prevCell;
+              let span = maxFloat(0.0001, k.kfTimeMs - prev.kfTimeMs);
+              let u = applyEase(k.kfEase, (tMs - prev.kfTimeMs) / span);
+              outOpt <- Some(lerpFloat(prev.kfValue, k.kfValue, u))
+            } else {
+              prevCell <- k;
+              cur <- r
             }
-        },
+          },
+          Nil -> (),
+        }
+      };
+      match @outOpt {
+        Some(v) -> v,
+        None -> (@prevCell).kfValue,
+      }
+    },
 }
 
 pub data Vec2Key {
-    MkVec2Key {
-        vkTimeMs: Float,
-        vkPos: Vec2,
-        vkEase: Ease,
-    },
+  MkVec2Key {
+    vkTimeMs: Float,
+    vkPos: Vec2,
+    vkEase: Ease,
+  },
 }
 
 pub verified def vec2Key(timeMs: Float, pos: Vec2, ease: Ease): Vec2Key =
-    MkVec2Key { vkTimeMs: timeMs, vkPos: pos, vkEase: ease }
+  MkVec2Key { vkTimeMs: timeMs, vkPos: pos, vkEase: ease }
 
 pub verified def sampleVec2Track(keys: List Vec2Key, tMs: Float, fallback: Vec2): Vec2 = match keys {
-    Nil -> fallback,
-    Cons(first, rest) ->
-        if (tMs <= first.vkTimeMs) first.vkPos
-        else {
-            let prevCell = cell first;
-            let cur = cell rest;
-            let outOpt: Cell (Option Vec2) = cell None;
-            while (match @cur { Nil -> false, _ -> match @outOpt { None -> true, Some(_) -> false } }) {
-                match @cur {
-                    Cons(k, r) -> {
-                        if (tMs <= k.vkTimeMs) {
-                            let prev = @prevCell;
-                            let span = maxFloat(0.0001, k.vkTimeMs - prev.vkTimeMs);
-                            let u = applyEase(k.vkEase, (tMs - prev.vkTimeMs) / span);
-                            outOpt <- Some(vLerp(prev.vkPos, k.vkPos, u))
-                        } else {
-                            prevCell <- k;
-                            cur <- r
-                        }
-                    },
-                    Nil -> (),
-                }
-            };
-            match @outOpt {
-                Some(v) -> v,
-                None -> (@prevCell).vkPos,
+  Nil -> fallback,
+  Cons(first, rest) ->
+    if (tMs <= first.vkTimeMs) first.vkPos
+    else {
+      let prevCell = cell first;
+      let cur = cell rest;
+      let outOpt: Cell (Option Vec2) = cell None;
+      while (match @cur { Nil -> false, _ -> match @outOpt { None -> true, Some(_) -> false } }) {
+        match @cur {
+          Cons(k, r) -> {
+            if (tMs <= k.vkTimeMs) {
+              let prev = @prevCell;
+              let span = maxFloat(0.0001, k.vkTimeMs - prev.vkTimeMs);
+              let u = applyEase(k.vkEase, (tMs - prev.vkTimeMs) / span);
+              outOpt <- Some(vLerp(prev.vkPos, k.vkPos, u))
+            } else {
+              prevCell <- k;
+              cur <- r
             }
-        },
-}
-
-pub data HitStopWindow {
-    MkHitStopWindow {
-        hsStartMs: Float,
-        hsDurationMs: Float,
+          },
+          Nil -> (),
+        }
+      };
+      match @outOpt {
+        Some(v) -> v,
+        None -> (@prevCell).vkPos,
+      }
     },
 }
 
+pub data HitStopWindow {
+  MkHitStopWindow {
+    hsStartMs: Float,
+    hsDurationMs: Float,
+  },
+}
+
 pub verified def hitStop(startMs: Float, durationMs: Float): HitStopWindow =
-    MkHitStopWindow { hsStartMs: startMs, hsDurationMs: maxFloat(0.0, durationMs) }
+  MkHitStopWindow { hsStartMs: startMs, hsDurationMs: maxFloat(0.0, durationMs) }
 
 // Maps wall-clock `elapsedMs` to `(visualTimeMs, isCurrentlyFrozen)` across sorted hit-stop windows
 pub verified def visualTimeWithHitStops(windows: List HitStopWindow, elapsedMs: Float): (Float, Bool) = {
-    let vis = cell maxFloat(0.0, elapsedMs);
-    let frozen = cell false;
-    let cur = cell windows;
-    let stop = cell false;
-    while (match @cur { Nil -> false, _ -> !(@stop) }) {
-        match @cur {
-            Cons(w, rest) -> {
-                let vNow = @vis;
-                if (w.hsDurationMs <= 0.0 || vNow <= w.hsStartMs) {
-                    stop <- true
-                } else if (vNow <= w.hsStartMs + w.hsDurationMs) {
-                    vis <- w.hsStartMs;
-                    frozen <- true;
-                    stop <- true
-                } else {
-                    vis <- vNow - w.hsDurationMs;
-                    cur <- rest
-                }
-            },
-            Nil -> (),
+  let vis = cell maxFloat(0.0, elapsedMs);
+  let frozen = cell false;
+  let cur = cell windows;
+  let stop = cell false;
+  while (match @cur { Nil -> false, _ -> !(@stop) }) {
+    match @cur {
+      Cons(w, rest) -> {
+        let vNow = @vis;
+        if (w.hsDurationMs <= 0.0 || vNow <= w.hsStartMs) {
+          stop <- true
+        } else if (vNow <= w.hsStartMs + w.hsDurationMs) {
+          vis <- w.hsStartMs;
+          frozen <- true;
+          stop <- true
+        } else {
+          vis <- vNow - w.hsDurationMs;
+          cur <- rest
         }
-    };
-    (@vis, @frozen)
+      },
+      Nil -> (),
+    }
+  };
+  (@vis, @frozen)
 }
 
 // ============================================================================
@@ -303,361 +303,361 @@ pub verified def visualTimeWithHitStops(windows: List HitStopWindow, elapsedMs: 
 // ============================================================================
 
 pub verified def solveTwoBoneIk(origin: Vec2, target: Vec2, len1: Float, len2: Float, bendSign: Float): (Vec2, Vec2) = {
-    let dx = target.vx - origin.vx;
-    let dy = target.vy - origin.vy;
-    let rawDist = sqrt(dx * dx + dy * dy);
-    let minReach = absFloat(len1 - len2) + 0.0001;
-    let maxReach = maxFloat(minReach, len1 + len2 - 0.0001);
-    let d = clampFloat(minReach, maxReach, maxFloat(0.0001, rawDist));
-    let baseAngle = if (rawDist < 0.0001) 0.0 else atan2(dy, dx);
-    let cosArg = clampFloat(-1.0, 1.0, (len1 * len1 + d * d - len2 * len2) / (2.0 * maxFloat(0.0001, len1 * d)));
-    let sign = if (bendSign < 0.0) -1.0 else 1.0;
-    let theta1 = baseAngle + sign * acos(cosArg);
-    let joint = vec2(origin.vx + cos(theta1) * len1, origin.vy + sin(theta1) * len1);
-    let endPt =
-        if (rawDist <= len1 + len2 && rawDist >= absFloat(len1 - len2)) target
-        else vec2(origin.vx + cos(baseAngle) * d, origin.vy + sin(baseAngle) * d);
-    (joint, endPt)
+  let dx = target.vx - origin.vx;
+  let dy = target.vy - origin.vy;
+  let rawDist = sqrt(dx * dx + dy * dy);
+  let minReach = absFloat(len1 - len2) + 0.0001;
+  let maxReach = maxFloat(minReach, len1 + len2 - 0.0001);
+  let d = clampFloat(minReach, maxReach, maxFloat(0.0001, rawDist));
+  let baseAngle = if (rawDist < 0.0001) 0.0 else atan2(dy, dx);
+  let cosArg = clampFloat(-1.0, 1.0, (len1 * len1 + d * d - len2 * len2) / (2.0 * maxFloat(0.0001, len1 * d)));
+  let sign = if (bendSign < 0.0) -1.0 else 1.0;
+  let theta1 = baseAngle + sign * acos(cosArg);
+  let joint = vec2(origin.vx + cos(theta1) * len1, origin.vy + sin(theta1) * len1);
+  let endPt =
+    if (rawDist <= len1 + len2 && rawDist >= absFloat(len1 - len2)) target
+    else vec2(origin.vx + cos(baseAngle) * d, origin.vy + sin(baseAngle) * d);
+  (joint, endPt)
 }
 
 pub verified def cubicBezierPoint(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, rawT: Float): Vec2 = {
-    let t = clamp01(rawT);
-    let u = 1.0 - t;
-    let b0 = u * u * u;
-    let b1 = 3.0 * u * u * t;
-    let b2 = 3.0 * u * t * t;
-    let b3 = t * t * t;
-    vec2(
-        b0 * p0.vx + b1 * p1.vx + b2 * p2.vx + b3 * p3.vx,
-        b0 * p0.vy + b1 * p1.vy + b2 * p2.vy + b3 * p3.vy
-    )
+  let t = clamp01(rawT);
+  let u = 1.0 - t;
+  let b0 = u * u * u;
+  let b1 = 3.0 * u * u * t;
+  let b2 = 3.0 * u * t * t;
+  let b3 = t * t * t;
+  vec2(
+    b0 * p0.vx + b1 * p1.vx + b2 * p2.vx + b3 * p3.vx,
+    b0 * p0.vy + b1 * p1.vy + b2 * p2.vy + b3 * p3.vy
+  )
 }
 
 pub verified def sampleCubicBezier(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, segments: Int): List Vec2 = {
-    let n = maxInt(2, segments);
-    let invN = 1.0 / intToFloat(n);
-    let outRev: Cell (List Vec2) = cell Nil;
-    let i = cell 0;
-    while (@i <= n) {
-        let idx = @i;
-        let t = intToFloat(idx) * invN;
-        outRev <- Cons(cubicBezierPoint(p0, p1, p2, p3, t), @outRev);
-        i <- idx + 1
-    };
-    revListIter(@outRev)
+  let n = maxInt(2, segments);
+  let invN = 1.0 / intToFloat(n);
+  let outRev: Cell (List Vec2) = cell Nil;
+  let i = cell 0;
+  while (@i <= n) {
+    let idx = @i;
+    let t = intToFloat(idx) * invN;
+    outRev <- Cons(cubicBezierPoint(p0, p1, p2, p3, t), @outRev);
+    i <- idx + 1
+  };
+  revListIter(@outRev)
 }
 
 verified def vecNthClamped(arr: MutArray Vec2, idx: Int): Vec2
-    requires arrayLen(arr) > 0
+  requires arrayLen(arr) > 0
 = arrayGet(arr, clampInt(0, arrayLen(arr) - 1, idx))
 
 verified def catmullSubdivs(segs: Int, subdivsPerSeg: Int): Int
-    requires segs >= 1
-    ensures r -> r >= 2 && (segs <= 134217727 ==> r <= 268435455 / segs)
+  requires segs >= 1
+  ensures r -> r >= 2 && (segs <= 134217727 ==> r <= 268435455 / segs)
 = {
-    let maxSub = maxInt(2, 268435455 / segs);
-    clampInt(2, maxSub, subdivsPerSeg)
+  let maxSub = maxInt(2, 268435455 / segs);
+  clampInt(2, maxSub, subdivsPerSeg)
 }
 
 pub verified def sampleCatmullRom(pts: List Vec2, subdivsPerSeg: Int): List Vec2 = {
-    let n = len(pts);
-    if (n <= 2) pts
-    else {
-        let arr = arrayNew(n, vec2(0.0, 0.0));
-        let k = cell 0;
-        let cur = cell pts;
-        while (match @cur { Nil -> false, _ -> true })
-            invariant 0 <= @k && @k <= n && arrayLen(arr) == n
-        {
-            let ck = @k;
-            let nextCur = match @cur {
-                Cons(p, rest) -> {
-                    if (ck < n) arraySet(arr, ck, p) else ();
-                    rest
-                },
-                Nil -> Nil,
-            };
-            k <- if (ck < n) ck + 1 else ck;
-            cur <- nextCur
-        };
-        let subs = catmullSubdivs(n - 1, subdivsPerSeg);
-        let invSubs = 1.0 / intToFloat(subs);
-        let outRev: Cell (List Vec2) = cell Nil;
-        let seg = cell 0;
-        while (@seg < n - 1)
-            invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n
-        {
-            let s = @seg;
-            let p0 = vecNthClamped(arr, s - 1);
-            let p1 = vecNthClamped(arr, s);
-            let p2 = vecNthClamped(arr, s + 1);
-            let p3 = vecNthClamped(arr, s + 2);
-            let ax = 2.0 * p1.vx;
-            let bx = 0.0 - p0.vx + p2.vx;
-            let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
-            let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
-            let ay = 2.0 * p1.vy;
-            let by = 0.0 - p0.vy + p2.vy;
-            let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
-            let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
-            let stepIdx = cell 0;
-            let maxStep = if (s == n - 2) subs else subs - 1;
-            while (@stepIdx <= maxStep)
-                invariant 0 <= @stepIdx && @stepIdx <= maxStep + 1
-            {
-                let st = @stepIdx;
-                let t = intToFloat(st) * invSubs;
-                let t2 = t * t;
-                let t3 = t2 * t;
-                let rx = 0.5 * (ax + bx * t + cx * t2 + dx * t3);
-                let ry = 0.5 * (ay + by * t + cy * t2 + dy * t3);
-                outRev <- Cons(vec2(rx, ry), @outRev);
-                stepIdx <- st + 1
-            };
-            seg <- s + 1
-        };
-        revListIter(@outRev)
-    }
+  let n = len(pts);
+  if (n <= 2) pts
+  else {
+    let arr = arrayNew(n, vec2(0.0, 0.0));
+    let k = cell 0;
+    let cur = cell pts;
+    while (match @cur { Nil -> false, _ -> true })
+      invariant 0 <= @k && @k <= n && arrayLen(arr) == n
+    {
+      let ck = @k;
+      let nextCur = match @cur {
+        Cons(p, rest) -> {
+          if (ck < n) arraySet(arr, ck, p) else ();
+          rest
+        },
+        Nil -> Nil,
+      };
+      k <- if (ck < n) ck + 1 else ck;
+      cur <- nextCur
+    };
+    let subs = catmullSubdivs(n - 1, subdivsPerSeg);
+    let invSubs = 1.0 / intToFloat(subs);
+    let outRev: Cell (List Vec2) = cell Nil;
+    let seg = cell 0;
+    while (@seg < n - 1)
+      invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n
+    {
+      let s = @seg;
+      let p0 = vecNthClamped(arr, s - 1);
+      let p1 = vecNthClamped(arr, s);
+      let p2 = vecNthClamped(arr, s + 1);
+      let p3 = vecNthClamped(arr, s + 2);
+      let ax = 2.0 * p1.vx;
+      let bx = 0.0 - p0.vx + p2.vx;
+      let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
+      let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
+      let ay = 2.0 * p1.vy;
+      let by = 0.0 - p0.vy + p2.vy;
+      let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
+      let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
+      let stepIdx = cell 0;
+      let maxStep = if (s == n - 2) subs else subs - 1;
+      while (@stepIdx <= maxStep)
+        invariant 0 <= @stepIdx && @stepIdx <= maxStep + 1
+      {
+        let st = @stepIdx;
+        let t = intToFloat(st) * invSubs;
+        let t2 = t * t;
+        let t3 = t2 * t;
+        let rx = 0.5 * (ax + bx * t + cx * t2 + dx * t3);
+        let ry = 0.5 * (ay + by * t + cy * t2 + dy * t3);
+        outRev <- Cons(vec2(rx, ry), @outRev);
+        stepIdx <- st + 1
+      };
+      seg <- s + 1
+    };
+    revListIter(@outRev)
+  }
 }
 
 pub verified def buildTaperedPolygon(centerline: List Vec2, startHalfW: Float, endHalfW: Float): List Vec2 = {
-    let n = len(centerline);
-    if (n < 2) Nil
-    else {
-        let arr = arrayNew(n, vec2(0.0, 0.0));
-        let k = cell 0;
-        let cur = cell centerline;
-        while (match @cur { Nil -> false, _ -> true })
-            invariant 0 <= @k && @k <= n && arrayLen(arr) == n
-        {
-            let ck = @k;
-            let nextCur = match @cur {
-                Cons(p, rest) -> {
-                    if (ck < n) arraySet(arr, ck, p) else ();
-                    rest
-                },
-                Nil -> Nil,
-            };
-            k <- if (ck < n) ck + 1 else ck;
-            cur <- nextCur
-        };
-        let invNm1 = 1.0 / intToFloat(maxInt(1, n - 1));
-        let dW = endHalfW - startHalfW;
-        let leftRev: Cell (List Vec2) = cell Nil;
-        let rightList: Cell (List Vec2) = cell Nil;
-        let i = cell 0;
-        while (@i < n)
-            invariant 0 <= @i && @i <= n && arrayLen(arr) == n
-        {
-            let idx = @i;
-            let pPrev = vecNthClamped(arr, idx - 1);
-            let pCur = vecNthClamped(arr, idx);
-            let pNext = vecNthClamped(arr, idx + 1);
-            let tdx = pNext.vx - pPrev.vx;
-            let tdy = pNext.vy - pPrev.vy;
-            let tl = sqrt(tdx * tdx + tdy * tdy);
-            let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
-            let ny = if (tl < 0.000001) 0.0 else tdx / tl;
-            let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
-            let ox = nx * hw;
-            let oy = ny * hw;
-            leftRev <- Cons(vec2(pCur.vx + ox, pCur.vy + oy), @leftRev);
-            rightList <- Cons(vec2(pCur.vx - ox, pCur.vy - oy), @rightList);
-            i <- idx + 1
-        };
-        listAppend(revListIter(@leftRev), @rightList)
-    }
+  let n = len(centerline);
+  if (n < 2) Nil
+  else {
+    let arr = arrayNew(n, vec2(0.0, 0.0));
+    let k = cell 0;
+    let cur = cell centerline;
+    while (match @cur { Nil -> false, _ -> true })
+      invariant 0 <= @k && @k <= n && arrayLen(arr) == n
+    {
+      let ck = @k;
+      let nextCur = match @cur {
+        Cons(p, rest) -> {
+          if (ck < n) arraySet(arr, ck, p) else ();
+          rest
+        },
+        Nil -> Nil,
+      };
+      k <- if (ck < n) ck + 1 else ck;
+      cur <- nextCur
+    };
+    let invNm1 = 1.0 / intToFloat(maxInt(1, n - 1));
+    let dW = endHalfW - startHalfW;
+    let leftRev: Cell (List Vec2) = cell Nil;
+    let rightList: Cell (List Vec2) = cell Nil;
+    let i = cell 0;
+    while (@i < n)
+      invariant 0 <= @i && @i <= n && arrayLen(arr) == n
+    {
+      let idx = @i;
+      let pPrev = vecNthClamped(arr, idx - 1);
+      let pCur = vecNthClamped(arr, idx);
+      let pNext = vecNthClamped(arr, idx + 1);
+      let tdx = pNext.vx - pPrev.vx;
+      let tdy = pNext.vy - pPrev.vy;
+      let tl = sqrt(tdx * tdx + tdy * tdy);
+      let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
+      let ny = if (tl < 0.000001) 0.0 else tdx / tl;
+      let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
+      let ox = nx * hw;
+      let oy = ny * hw;
+      leftRev <- Cons(vec2(pCur.vx + ox, pCur.vy + oy), @leftRev);
+      rightList <- Cons(vec2(pCur.vx - ox, pCur.vy - oy), @rightList);
+      i <- idx + 1
+    };
+    listAppend(revListIter(@leftRev), @rightList)
+  }
 }
 
 /// Fused zero-list Catmull-Rom + tapered polygon emission directly into `DrawList`.
 verified def catmullCoord(a: Float, b: Float, c: Float, d: Float, t: Float): Float = {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    0.5 * (a + b * t + c * t2 + d * t3)
+  let t2 = t * t;
+  let t3 = t2 * t;
+  0.5 * (a + b * t + c * t2 + d * t3)
 }
 
 verified def fillCatmullSegment(
-    cxArr: MutArray Float,
-    cyArr: MutArray Float,
-    sampleCount: Int,
-    outStart: Int,
-    stepCount: Int,
-    invSubs: Float,
-    ax: Float, bx: Float, cx: Float, dx: Float,
-    ay: Float, by: Float, cy: Float, dy: Float
+  cxArr: MutArray Float,
+  cyArr: MutArray Float,
+  sampleCount: Int,
+  outStart: Int,
+  stepCount: Int,
+  invSubs: Float,
+  ax: Float, bx: Float, cx: Float, dx: Float,
+  ay: Float, by: Float, cy: Float, dy: Float
 ): Int
-    requires sampleCount >= 0
-    requires arrayLen(cxArr) == sampleCount
-    requires arrayLen(cyArr) == sampleCount
-    requires 0 <= outStart && outStart <= sampleCount
-    requires 0 <= stepCount && stepCount <= 268435456
-    ensures r -> 0 <= r && r <= sampleCount
+  requires sampleCount >= 0
+  requires arrayLen(cxArr) == sampleCount
+  requires arrayLen(cyArr) == sampleCount
+  requires 0 <= outStart && outStart <= sampleCount
+  requires 0 <= stepCount && stepCount <= 268435456
+  ensures r -> 0 <= r && r <= sampleCount
 = {
-    let remaining = sampleCount - outStart;
-    let count = if (stepCount < remaining) stepCount else remaining;
-    let stepIdx = cell 0;
-    while (@stepIdx < count)
-        invariant 0 <= @stepIdx && @stepIdx <= count
-        invariant arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount
-        decreases count - @stepIdx
-    {
-        let st = @stepIdx;
-        let oi = outStart + st;
-        let t = intToFloat(st) * invSubs;
-        arraySet(cxArr, oi, catmullCoord(ax, bx, cx, dx, t));
-        arraySet(cyArr, oi, catmullCoord(ay, by, cy, dy, t));
-        stepIdx <- st + 1
-    };
-    outStart + count
+  let remaining = sampleCount - outStart;
+  let count = if (stepCount < remaining) stepCount else remaining;
+  let stepIdx = cell 0;
+  while (@stepIdx < count)
+    invariant 0 <= @stepIdx && @stepIdx <= count
+    invariant arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount
+    decreases count - @stepIdx
+  {
+    let st = @stepIdx;
+    let oi = outStart + st;
+    let t = intToFloat(st) * invSubs;
+    arraySet(cxArr, oi, catmullCoord(ax, bx, cx, dx, t));
+    arraySet(cyArr, oi, catmullCoord(ay, by, cy, dy, t));
+    stepIdx <- st + 1
+  };
+  outStart + count
 }
 
 pub verified def drawCatmullTapered(
-    dl: DrawList,
-    pts: List Vec2,
-    subdivsPerSeg: Int,
-    startHalfW: Float,
-    endHalfW: Float,
-    fillCol: Color,
-    strokeCol: Color,
-    strokeW: Float
+  dl: DrawList,
+  pts: List Vec2,
+  subdivsPerSeg: Int,
+  startHalfW: Float,
+  endHalfW: Float,
+  fillCol: Color,
+  strokeCol: Color,
+  strokeW: Float
 ): Void = {
-    let n = len(pts);
-    if (n < 2) ()
-    else {
-        let arr = arrayNew(n, vec2(0.0, 0.0));
-        let k = cell 0;
-        let cur = cell pts;
-        while (match @cur { Nil -> false, _ -> true })
-            invariant 0 <= @k && @k <= n && arrayLen(arr) == n
+  let n = len(pts);
+  if (n < 2) ()
+  else {
+    let arr = arrayNew(n, vec2(0.0, 0.0));
+    let k = cell 0;
+    let cur = cell pts;
+    while (match @cur { Nil -> false, _ -> true })
+      invariant 0 <= @k && @k <= n && arrayLen(arr) == n
+    {
+      let ck = @k;
+      let nextCur = match @cur {
+        Cons(p, rest) -> {
+          if (ck < n) arraySet(arr, ck, p) else ();
+          rest
+        },
+        Nil -> Nil,
+      };
+      k <- if (ck < n) ck + 1 else ck;
+      cur <- nextCur
+    };
+    let segs = n - 1;
+    let subs = if (n == 2) 1 else catmullSubdivs(segs, subdivsPerSeg);
+    let sampleCount = if (n == 2) 2 else if (segs <= 268435455 / subs) segs * subs + 1 else 0;
+    if (sampleCount >= 2 && sampleCount <= 268435456) {
+      let cxArr = arrayNew(sampleCount, 0.0);
+      let cyArr = arrayNew(sampleCount, 0.0);
+      if (n == 2) {
+        let p0 = vecNthClamped(arr, 0);
+        let p1 = vecNthClamped(arr, 1);
+        arraySet(cxArr, 0, p0.vx);
+        arraySet(cyArr, 0, p0.vy);
+        arraySet(cxArr, 1, p1.vx);
+        arraySet(cyArr, 1, p1.vy)
+      } else {
+        let invSubs = 1.0 / intToFloat(subs);
+        let outIdx = cell 0;
+        let seg = cell 0;
+        while (@seg < n - 1)
+          invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && @outIdx >= 0 && @outIdx <= sampleCount
         {
-            let ck = @k;
-            let nextCur = match @cur {
-                Cons(p, rest) -> {
-                    if (ck < n) arraySet(arr, ck, p) else ();
-                    rest
-                },
-                Nil -> Nil,
-            };
-            k <- if (ck < n) ck + 1 else ck;
-            cur <- nextCur
+          let s = @seg;
+          let p0 = vecNthClamped(arr, s - 1);
+          let p1 = vecNthClamped(arr, s);
+          let p2 = vecNthClamped(arr, s + 1);
+          let p3 = vecNthClamped(arr, s + 2);
+          let ax = 2.0 * p1.vx;
+          let bx = 0.0 - p0.vx + p2.vx;
+          let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
+          let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
+          let ay = 2.0 * p1.vy;
+          let by = 0.0 - p0.vy + p2.vy;
+          let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
+          let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
+          let stepCount = if (s == n - 2) subs + 1 else subs;
+          outIdx <- fillCatmullSegment(
+            cxArr, cyArr, sampleCount, @outIdx, stepCount, invSubs,
+            ax, bx, cx, dx, ay, by, cy, dy
+          );
+          seg <- s + 1
+        }
+      };
+      let invNm1 = 1.0 / intToFloat(sampleCount - 1);
+      let dW = endHalfW - startHalfW;
+      let isOpaqueFillOnly = (strokeCol == 0 || strokeW <= 0.0) && (fillCol & 255) == 255;
+      if (isOpaqueFillOnly) {
+        // Opaque fill-only fast path: emit adjacent convex 4-vertex strip quads (O(N), avoids concave ear-clipping;
+        // translucent ribbons take the single-polygon path below to prevent overlap double-blending).
+        let qx = arrayNew(4, 0.0);
+        let qy = arrayNew(4, 0.0);
+        let lxPrev = cell 0.0;
+        let lyPrev = cell 0.0;
+        let rxPrev = cell 0.0;
+        let ryPrev = cell 0.0;
+        let i = cell 0;
+        while (@i < sampleCount)
+          invariant 0 <= @i && @i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(qx) == 4 && arrayLen(qy) == 4
+          decreases sampleCount - @i
+        {
+          let idx = @i;
+          let iPrev = if (idx > 0) idx - 1 else 0;
+          let iNext = if (idx + 1 < sampleCount) idx + 1 else sampleCount - 1;
+          let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
+          let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
+          let tl = sqrt(tdx * tdx + tdy * tdy);
+          let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
+          let ny = if (tl < 0.000001) 0.0 else tdx / tl;
+          let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
+          let cx0 = arrayGet(cxArr, idx);
+          let cy0 = arrayGet(cyArr, idx);
+          let lx = cx0 + nx * hw;
+          let ly = cy0 + ny * hw;
+          let rx = cx0 - nx * hw;
+          let ry = cy0 - ny * hw;
+          if (idx > 0) {
+            arraySet(qx, 0, @lxPrev); arraySet(qy, 0, @lyPrev);
+            arraySet(qx, 1, lx); arraySet(qy, 1, ly);
+            arraySet(qx, 2, rx); arraySet(qy, 2, ry);
+            arraySet(qx, 3, @rxPrev); arraySet(qy, 3, @ryPrev);
+            drawPolygonXY(dl, qx, qy, 4, fillCol, 0, 0.0)
+          } else ();
+          lxPrev <- lx; lyPrev <- ly;
+          rxPrev <- rx; ryPrev <- ry;
+          i <- idx + 1
+        }
+      } else {
+        let polyN = sampleCount * 2;
+        let pxArr = arrayNew(polyN, 0.0);
+        let pyArr = arrayNew(polyN, 0.0);
+        let i = cell 0;
+        while (@i < sampleCount)
+          invariant 0 <= @i && @i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(pxArr) == polyN && arrayLen(pyArr) == polyN
+          decreases sampleCount - @i
+        {
+          let idx = @i;
+          let iPrev = if (idx > 0) idx - 1 else 0;
+          let iNext = if (idx + 1 < sampleCount) idx + 1 else sampleCount - 1;
+          let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
+          let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
+          let tl = sqrt(tdx * tdx + tdy * tdy);
+          let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
+          let ny = if (tl < 0.000001) 0.0 else tdx / tl;
+          let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
+          let ox = nx * hw;
+          let oy = ny * hw;
+          let cx0 = arrayGet(cxArr, idx);
+          let cy0 = arrayGet(cyArr, idx);
+          arraySet(pxArr, idx, cx0 + ox);
+          arraySet(pyArr, idx, cy0 + oy);
+          let rIdx = polyN - 1 - idx;
+          arraySet(pxArr, rIdx, cx0 - ox);
+          arraySet(pyArr, rIdx, cy0 - oy);
+          i <- idx + 1
         };
-        let segs = n - 1;
-        let subs = if (n == 2) 1 else catmullSubdivs(segs, subdivsPerSeg);
-        let sampleCount = if (n == 2) 2 else if (segs <= 268435455 / subs) segs * subs + 1 else 0;
-        if (sampleCount >= 2 && sampleCount <= 268435456) {
-            let cxArr = arrayNew(sampleCount, 0.0);
-            let cyArr = arrayNew(sampleCount, 0.0);
-            if (n == 2) {
-                let p0 = vecNthClamped(arr, 0);
-                let p1 = vecNthClamped(arr, 1);
-                arraySet(cxArr, 0, p0.vx);
-                arraySet(cyArr, 0, p0.vy);
-                arraySet(cxArr, 1, p1.vx);
-                arraySet(cyArr, 1, p1.vy)
-            } else {
-                let invSubs = 1.0 / intToFloat(subs);
-                let outIdx = cell 0;
-                let seg = cell 0;
-                while (@seg < n - 1)
-                    invariant 0 <= @seg && @seg <= n - 1 && arrayLen(arr) == n && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && @outIdx >= 0 && @outIdx <= sampleCount
-                {
-                    let s = @seg;
-                    let p0 = vecNthClamped(arr, s - 1);
-                    let p1 = vecNthClamped(arr, s);
-                    let p2 = vecNthClamped(arr, s + 1);
-                    let p3 = vecNthClamped(arr, s + 2);
-                    let ax = 2.0 * p1.vx;
-                    let bx = 0.0 - p0.vx + p2.vx;
-                    let cx = 2.0 * p0.vx - 5.0 * p1.vx + 4.0 * p2.vx - p3.vx;
-                    let dx = 0.0 - p0.vx + 3.0 * p1.vx - 3.0 * p2.vx + p3.vx;
-                    let ay = 2.0 * p1.vy;
-                    let by = 0.0 - p0.vy + p2.vy;
-                    let cy = 2.0 * p0.vy - 5.0 * p1.vy + 4.0 * p2.vy - p3.vy;
-                    let dy = 0.0 - p0.vy + 3.0 * p1.vy - 3.0 * p2.vy + p3.vy;
-                    let stepCount = if (s == n - 2) subs + 1 else subs;
-                    outIdx <- fillCatmullSegment(
-                        cxArr, cyArr, sampleCount, @outIdx, stepCount, invSubs,
-                        ax, bx, cx, dx, ay, by, cy, dy
-                    );
-                    seg <- s + 1
-                }
-            };
-            let invNm1 = 1.0 / intToFloat(sampleCount - 1);
-            let dW = endHalfW - startHalfW;
-            let isOpaqueFillOnly = (strokeCol == 0 || strokeW <= 0.0) && (fillCol & 255) == 255;
-            if (isOpaqueFillOnly) {
-                // Opaque fill-only fast path: emit adjacent convex 4-vertex strip quads (O(N), avoids concave ear-clipping;
-                // translucent ribbons take the single-polygon path below to prevent overlap double-blending).
-                let qx = arrayNew(4, 0.0);
-                let qy = arrayNew(4, 0.0);
-                let lxPrev = cell 0.0;
-                let lyPrev = cell 0.0;
-                let rxPrev = cell 0.0;
-                let ryPrev = cell 0.0;
-                let i = cell 0;
-                while (@i < sampleCount)
-                    invariant 0 <= @i && @i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(qx) == 4 && arrayLen(qy) == 4
-                    decreases sampleCount - @i
-                {
-                    let idx = @i;
-                    let iPrev = if (idx > 0) idx - 1 else 0;
-                    let iNext = if (idx + 1 < sampleCount) idx + 1 else sampleCount - 1;
-                    let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
-                    let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
-                    let tl = sqrt(tdx * tdx + tdy * tdy);
-                    let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
-                    let ny = if (tl < 0.000001) 0.0 else tdx / tl;
-                    let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
-                    let cx0 = arrayGet(cxArr, idx);
-                    let cy0 = arrayGet(cyArr, idx);
-                    let lx = cx0 + nx * hw;
-                    let ly = cy0 + ny * hw;
-                    let rx = cx0 - nx * hw;
-                    let ry = cy0 - ny * hw;
-                    if (idx > 0) {
-                        arraySet(qx, 0, @lxPrev); arraySet(qy, 0, @lyPrev);
-                        arraySet(qx, 1, lx);      arraySet(qy, 1, ly);
-                        arraySet(qx, 2, rx);      arraySet(qy, 2, ry);
-                        arraySet(qx, 3, @rxPrev); arraySet(qy, 3, @ryPrev);
-                        drawPolygonXY(dl, qx, qy, 4, fillCol, 0, 0.0)
-                    } else ();
-                    lxPrev <- lx; lyPrev <- ly;
-                    rxPrev <- rx; ryPrev <- ry;
-                    i <- idx + 1
-                }
-            } else {
-                let polyN = sampleCount * 2;
-                let pxArr = arrayNew(polyN, 0.0);
-                let pyArr = arrayNew(polyN, 0.0);
-                let i = cell 0;
-                while (@i < sampleCount)
-                    invariant 0 <= @i && @i <= sampleCount && arrayLen(cxArr) == sampleCount && arrayLen(cyArr) == sampleCount && arrayLen(pxArr) == polyN && arrayLen(pyArr) == polyN
-                    decreases sampleCount - @i
-                {
-                    let idx = @i;
-                    let iPrev = if (idx > 0) idx - 1 else 0;
-                    let iNext = if (idx + 1 < sampleCount) idx + 1 else sampleCount - 1;
-                    let tdx = arrayGet(cxArr, iNext) - arrayGet(cxArr, iPrev);
-                    let tdy = arrayGet(cyArr, iNext) - arrayGet(cyArr, iPrev);
-                    let tl = sqrt(tdx * tdx + tdy * tdy);
-                    let nx = if (tl < 0.000001) 0.0 else (0.0 - tdy) / tl;
-                    let ny = if (tl < 0.000001) 0.0 else tdx / tl;
-                    let hw = startHalfW + dW * (intToFloat(idx) * invNm1);
-                    let ox = nx * hw;
-                    let oy = ny * hw;
-                    let cx0 = arrayGet(cxArr, idx);
-                    let cy0 = arrayGet(cyArr, idx);
-                    arraySet(pxArr, idx, cx0 + ox);
-                    arraySet(pyArr, idx, cy0 + oy);
-                    let rIdx = polyN - 1 - idx;
-                    arraySet(pxArr, rIdx, cx0 - ox);
-                    arraySet(pyArr, rIdx, cy0 - oy);
-                    i <- idx + 1
-                };
-                drawPolygonXY(dl, pxArr, pyArr, polyN, fillCol, strokeCol, strokeW)
-            }
-        } else ()
-    }
+        drawPolygonXY(dl, pxArr, pyArr, polyN, fillCol, strokeCol, strokeW)
+      }
+    } else ()
+  }
 }
 
 // ============================================================================
@@ -665,113 +665,113 @@ pub verified def drawCatmullTapered(
 // ============================================================================
 
 pub data Particle2D {
-    MkParticle2D {
-        ptPos: Vec2,
-        ptVel: Vec2,
-        ptRadius: Float,
-        ptAge: Float,
-        ptLife: Float,
-        ptDrag: Float,
-        ptGravity: Float,
-        ptColor: Color,
-    },
+  MkParticle2D {
+    ptPos: Vec2,
+    ptVel: Vec2,
+    ptRadius: Float,
+    ptAge: Float,
+    ptLife: Float,
+    ptDrag: Float,
+    ptGravity: Float,
+    ptColor: Color,
+  },
 }
 
 pub data BurstConfig {
-    MkBurstConfig {
-        bcOrigin: Vec2,
-        bcCount: Int,
-        bcBaseAngleRad: Float,
-        bcSpreadRad: Float,
-        bcMinSpeed: Float,
-        bcMaxSpeed: Float,
-        bcMinRadius: Float,
-        bcMaxRadius: Float,
-        bcLifeSec: Float,
-        bcDrag: Float,
-        bcGravity: Float,
-        bcColor: Color,
-        bcSeed: Int,
-    },
+  MkBurstConfig {
+    bcOrigin: Vec2,
+    bcCount: Int,
+    bcBaseAngleRad: Float,
+    bcSpreadRad: Float,
+    bcMinSpeed: Float,
+    bcMaxSpeed: Float,
+    bcMinRadius: Float,
+    bcMaxRadius: Float,
+    bcLifeSec: Float,
+    bcDrag: Float,
+    bcGravity: Float,
+    bcColor: Color,
+    bcSeed: Int,
+  },
 }
 
 verified def hash01(seed: Int, idx: Int, salt: Int): Float = {
-    let h0 = (seed * 1103515245 + idx * 12345 + salt * 1640531527) & 2147483647;
-    let h1 = ((h0 >>> 11) ^ h0) & 1048575;
-    intToFloat(h1) / 1048575.0
+  let h0 = (seed * 1103515245 + idx * 12345 + salt * 1640531527) & 2147483647;
+  let h1 = ((h0 >>> 11) ^ h0) & 1048575;
+  intToFloat(h1) / 1048575.0
 }
 
 pub verified def spawnBurst2D(cfg: BurstConfig): List Particle2D = {
-    let count = clampInt(0, 256, cfg.bcCount);
-    let outRev: Cell (List Particle2D) = cell Nil;
-    let i = cell 0;
-    while (@i < count) {
-        let idx = @i;
-        let rAng = hash01(cfg.bcSeed, idx, 1) - 0.5;
-        let rSpd = hash01(cfg.bcSeed, idx, 2);
-        let rRad = hash01(cfg.bcSeed, idx, 3);
-        let rLife = 0.75 + 0.5 * hash01(cfg.bcSeed, idx, 4);
-        let ang = cfg.bcBaseAngleRad + rAng * cfg.bcSpreadRad;
-        let spd = lerpFloat(cfg.bcMinSpeed, cfg.bcMaxSpeed, rSpd);
-        let p = MkParticle2D {
-            ptPos: cfg.bcOrigin,
-            ptVel: vec2(cos(ang) * spd, sin(ang) * spd),
-            ptRadius: lerpFloat(cfg.bcMinRadius, cfg.bcMaxRadius, rRad),
-            ptAge: 0.0,
-            ptLife: maxFloat(0.05, cfg.bcLifeSec * rLife),
-            ptDrag: cfg.bcDrag,
-            ptGravity: cfg.bcGravity,
-            ptColor: cfg.bcColor,
-        };
-        outRev <- Cons(p, @outRev);
-        i <- idx + 1
+  let count = clampInt(0, 256, cfg.bcCount);
+  let outRev: Cell (List Particle2D) = cell Nil;
+  let i = cell 0;
+  while (@i < count) {
+    let idx = @i;
+    let rAng = hash01(cfg.bcSeed, idx, 1) - 0.5;
+    let rSpd = hash01(cfg.bcSeed, idx, 2);
+    let rRad = hash01(cfg.bcSeed, idx, 3);
+    let rLife = 0.75 + 0.5 * hash01(cfg.bcSeed, idx, 4);
+    let ang = cfg.bcBaseAngleRad + rAng * cfg.bcSpreadRad;
+    let spd = lerpFloat(cfg.bcMinSpeed, cfg.bcMaxSpeed, rSpd);
+    let p = MkParticle2D {
+      ptPos: cfg.bcOrigin,
+      ptVel: vec2(cos(ang) * spd, sin(ang) * spd),
+      ptRadius: lerpFloat(cfg.bcMinRadius, cfg.bcMaxRadius, rRad),
+      ptAge: 0.0,
+      ptLife: maxFloat(0.05, cfg.bcLifeSec * rLife),
+      ptDrag: cfg.bcDrag,
+      ptGravity: cfg.bcGravity,
+      ptColor: cfg.bcColor,
     };
-    revListIter(@outRev)
+    outRev <- Cons(p, @outRev);
+    i <- idx + 1
+  };
+  revListIter(@outRev)
 }
 
 pub verified def stepParticles2D(ps: List Particle2D, dtSec: Float): List Particle2D = {
-    let dt = clampFloat(0.0, 0.1, dtSec);
-    let damp = maxFloat(0.0, 1.0 - 3.0 * dt);
-    let outRev: Cell (List Particle2D) = cell Nil;
-    let cur = cell ps;
-    while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
-            Cons(p, rest) -> {
-                let nextAge = p.ptAge + dt;
-                if (nextAge < p.ptLife) {
-                    let mul = if (p.ptDrag > 0.0) maxFloat(0.0, 1.0 - p.ptDrag * dt) else damp;
-                    let nvx = p.ptVel.vx * mul;
-                    let nvy = p.ptVel.vy * mul + p.ptGravity * dt;
-                    outRev <- Cons(MkParticle2D {
-                        ptPos: vec2(p.ptPos.vx + p.ptVel.vx * dt, p.ptPos.vy + p.ptVel.vy * dt),
-                        ptVel: vec2(nvx, nvy),
-                        ptRadius: p.ptRadius,
-                        ptAge: nextAge,
-                        ptLife: p.ptLife,
-                        ptDrag: p.ptDrag,
-                        ptGravity: p.ptGravity,
-                        ptColor: p.ptColor,
-                    }, @outRev)
-                } else ();
-                cur <- rest
-            },
-            Nil -> (),
-        }
-    };
-    revListIter(@outRev)
+  let dt = clampFloat(0.0, 0.1, dtSec);
+  let damp = maxFloat(0.0, 1.0 - 3.0 * dt);
+  let outRev: Cell (List Particle2D) = cell Nil;
+  let cur = cell ps;
+  while (match @cur { Nil -> false, _ -> true }) {
+    match @cur {
+      Cons(p, rest) -> {
+        let nextAge = p.ptAge + dt;
+        if (nextAge < p.ptLife) {
+          let mul = if (p.ptDrag > 0.0) maxFloat(0.0, 1.0 - p.ptDrag * dt) else damp;
+          let nvx = p.ptVel.vx * mul;
+          let nvy = p.ptVel.vy * mul + p.ptGravity * dt;
+          outRev <- Cons(MkParticle2D {
+            ptPos: vec2(p.ptPos.vx + p.ptVel.vx * dt, p.ptPos.vy + p.ptVel.vy * dt),
+            ptVel: vec2(nvx, nvy),
+            ptRadius: p.ptRadius,
+            ptAge: nextAge,
+            ptLife: p.ptLife,
+            ptDrag: p.ptDrag,
+            ptGravity: p.ptGravity,
+            ptColor: p.ptColor,
+          }, @outRev)
+        } else ();
+        cur <- rest
+      },
+      Nil -> (),
+    }
+  };
+  revListIter(@outRev)
 }
 
 pub verified def drawParticles2D(dl: DrawList, ps: List Particle2D): Void = {
-    let cur = cell ps;
-    while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
-            Cons(p, rest) -> {
-                let rem = clamp01(1.0 - p.ptAge / maxFloat(0.01, p.ptLife));
-                let r = p.ptRadius * (0.45 + 0.55 * rem);
-                drawCircle(dl, p.ptPos.vx, p.ptPos.vy, r, withAlpha(p.ptColor, rem * 0.9), 0, 0.0);
-                cur <- rest
-            },
-            Nil -> (),
-        }
+  let cur = cell ps;
+  while (match @cur { Nil -> false, _ -> true }) {
+    match @cur {
+      Cons(p, rest) -> {
+        let rem = clamp01(1.0 - p.ptAge / maxFloat(0.01, p.ptLife));
+        let r = p.ptRadius * (0.45 + 0.55 * rem);
+        drawCircle(dl, p.ptPos.vx, p.ptPos.vy, r, withAlpha(p.ptColor, rem * 0.9), 0, 0.0);
+        cur <- rest
+      },
+      Nil -> (),
     }
+  }
 }
