@@ -21,15 +21,15 @@ pub verified def radToDeg(rad: Float): Float = rad * 180.0 / 3.141592653589793
 pub verified def absInt(x: Int): Int = if (x < 0) -x else x
 
 pub verified def minInt(a: Int, b: Int): Int
-    ensures r -> r <= a && r <= b
+  ensures r -> r <= a && r <= b
 = if (a <= b) a else b
 
 pub verified def maxInt(a: Int, b: Int): Int
-    ensures r -> r >= a && r >= b
+  ensures r -> r >= a && r >= b
 = if (a >= b) a else b
 
 pub verified def clampInt(lo: Int, hi: Int, x: Int): Int
-    ensures r -> (lo <= hi ==> (lo <= r && r <= hi))
+  ensures r -> (lo <= hi ==> (lo <= r && r <= hi))
 = maxInt(lo, minInt(hi, x))
 
 pub verified def absFloat(x: Float): Float = if (x < 0.0) 0.0 - x else x
@@ -40,24 +40,24 @@ pub verified def clamp01(x: Float): Float = clampFloat(0.0, 1.0, x)
 pub verified def lerpFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 pub verified def floorInt(x: Float): Int = {
-    let t = floatToInt(x);
-    if (intToFloat(t) > x) t - 1 else t
+  let t = floatToInt(x);
+  if (intToFloat(t) > x) t - 1 else t
 }
 
 pub verified def ceilInt(x: Float): Int = {
-    let t = floatToInt(x);
-    if (intToFloat(t) < x) t + 1 else t
+  let t = floatToInt(x);
+  if (intToFloat(t) < x) t + 1 else t
 }
 
 pub verified def roundInt(x: Float): Int =
-    if (x >= 0.0) floatToInt(x + 0.5) else floatToInt(x - 0.5)
+  if (x >= 0.0) floatToInt(x + 0.5) else floatToInt(x - 0.5)
 
 // ============================================================================
 // 2D Vectors & Rectangles
 // ============================================================================
 
 pub data Vec2 {
-    MkVec2 { vx: Float, vy: Float },
+  MkVec2 { vx: Float, vy: Float },
 }
 
 pub verified def vec2(x: Float, y: Float): Vec2 = MkVec2 { vx: x, vy: y }
@@ -68,38 +68,38 @@ pub verified def vDot(a: Vec2, b: Vec2): Float = a.vx * b.vx + a.vy * b.vy
 pub verified def vLen(a: Vec2): Float = sqrt(a.vx * a.vx + a.vy * a.vy)
 
 pub verified def vNorm(a: Vec2): Vec2 = {
-    let l = vLen(a);
-    if (l < 0.000001) MkVec2 { vx: 0.0, vy: 0.0 }
-    else MkVec2 { vx: a.vx / l, vy: a.vy / l }
+  let l = vLen(a);
+  if (l < 0.000001) MkVec2 { vx: 0.0, vy: 0.0 }
+  else MkVec2 { vx: a.vx / l, vy: a.vy / l }
 }
 
 pub verified def vDist(a: Vec2, b: Vec2): Float = vLen(vSub(a, b))
 
 pub verified def vLerp(a: Vec2, b: Vec2, t: Float): Vec2 =
-    MkVec2 { vx: lerpFloat(a.vx, b.vx, t), vy: lerpFloat(a.vy, b.vy, t) }
+  MkVec2 { vx: lerpFloat(a.vx, b.vx, t), vy: lerpFloat(a.vy, b.vy, t) }
 
 pub data Rect {
-    MkRect { rx: Float, ry: Float, rw: Float, rh: Float },
+  MkRect { rx: Float, ry: Float, rw: Float, rh: Float },
 }
 
 pub verified def rect(x: Float, y: Float, w: Float, h: Float): Rect =
-    MkRect { rx: x, ry: y, rw: maxFloat(0.0, w), rh: maxFloat(0.0, h) }
+  MkRect { rx: x, ry: y, rw: maxFloat(0.0, w), rh: maxFloat(0.0, h) }
 
 pub verified def rectContains(r: Rect, px: Float, py: Float): Bool =
-    px >= r.rx && px <= r.rx + r.rw && py >= r.ry && py <= r.ry + r.rh
+  px >= r.rx && px <= r.rx + r.rw && py >= r.ry && py <= r.ry + r.rh
 
 pub verified def rectInset(r: Rect, p: Float): Rect =
-    rect(r.rx + p, r.ry + p, r.rw - p * 2.0, r.rh - p * 2.0)
+  rect(r.rx + p, r.ry + p, r.rw - p * 2.0, r.rh - p * 2.0)
 
 pub verified def rectInsetTRBL(r: Rect, top: Float, right: Float, bottom: Float, left: Float): Rect =
-    rect(r.rx + left, r.ry + top, r.rw - left - right, r.rh - top - bottom)
+  rect(r.rx + left, r.ry + top, r.rw - left - right, r.rh - top - bottom)
 
 pub verified def rectIntersect(a: Rect, b: Rect): Rect = {
-    let x1 = maxFloat(a.rx, b.rx);
-    let y1 = maxFloat(a.ry, b.ry);
-    let x2 = minFloat(a.rx + a.rw, b.rx + b.rw);
-    let y2 = minFloat(a.ry + a.rh, b.ry + b.rh);
-    rect(x1, y1, x2 - x1, y2 - y1)
+  let x1 = maxFloat(a.rx, b.rx);
+  let y1 = maxFloat(a.ry, b.ry);
+  let x2 = minFloat(a.rx + a.rw, b.rx + b.rw);
+  let y2 = minFloat(a.ry + a.rh, b.ry + b.rh);
+  rect(x1, y1, x2 - x1, y2 - y1)
 }
 
 // ============================================================================
@@ -111,10 +111,10 @@ pub type Color = Int
 pub verified def colorTransparent(): Color = 0
 
 pub verified def rgba(r: Int, g: Int, b: Int, a: Int): Color =
-    ((clampInt(0, 255, r) & 255) << 24)
-    | ((clampInt(0, 255, g) & 255) << 16)
-    | ((clampInt(0, 255, b) & 255) << 8)
-    | (clampInt(0, 255, a) & 255)
+  ((clampInt(0, 255, r) & 255) << 24)
+  | ((clampInt(0, 255, g) & 255) << 16)
+  | ((clampInt(0, 255, b) & 255) << 8)
+  | (clampInt(0, 255, a) & 255)
 
 pub verified def rgb(r: Int, g: Int, b: Int): Color = rgba(r, g, b, 255)
 
@@ -124,48 +124,48 @@ pub verified def colorB(c: Color): Int = (c >>> 8) & 255
 pub verified def colorA(c: Color): Int = c & 255
 
 pub verified def withAlpha(c: Color, alpha: Float): Color = {
-    let baseA = intToFloat(colorA(c)) / 255.0;
-    let outA = roundInt(clamp01(baseA * alpha) * 255.0);
-    (c & (-256)) | (outA & 255)
+  let baseA = intToFloat(colorA(c)) / 255.0;
+  let outA = roundInt(clamp01(baseA * alpha) * 255.0);
+  (c & (-256)) | (outA & 255)
 }
 
 pub verified def lerpColor(c1: Color, c2: Color, t: Float): Color = {
-    let u = clamp01(t);
-    rgba(
-        roundInt(lerpFloat(intToFloat(colorR(c1)), intToFloat(colorR(c2)), u)),
-        roundInt(lerpFloat(intToFloat(colorG(c1)), intToFloat(colorG(c2)), u)),
-        roundInt(lerpFloat(intToFloat(colorB(c1)), intToFloat(colorB(c2)), u)),
-        roundInt(lerpFloat(intToFloat(colorA(c1)), intToFloat(colorA(c2)), u))
-    )
+  let u = clamp01(t);
+  rgba(
+    roundInt(lerpFloat(intToFloat(colorR(c1)), intToFloat(colorR(c2)), u)),
+    roundInt(lerpFloat(intToFloat(colorG(c1)), intToFloat(colorG(c2)), u)),
+    roundInt(lerpFloat(intToFloat(colorB(c1)), intToFloat(colorB(c2)), u)),
+    roundInt(lerpFloat(intToFloat(colorA(c1)), intToFloat(colorA(c2)), u))
+  )
 }
 
 verified def hexNibble(b: Int): Int =
-    if (b >= 48 && b <= 57) b - 48
-    else if (b >= 65 && b <= 70) b - 55
-    else if (b >= 97 && b <= 102) b - 87
-    else 0
+  if (b >= 48 && b <= 57) b - 48
+  else if (b >= 65 && b <= 70) b - 55
+  else if (b >= 97 && b <= 102) b - 87
+  else 0
 
 verified def hexPair(s: String, idx: Int): Int
-    requires idx >= 0 && idx < strLen(s) - 1
+  requires idx >= 0 && idx < strLen(s) - 1
 = (hexNibble(strByteAt(s, idx)) << 4) | hexNibble(strByteAt(s, idx + 1))
 
 pub verified def hexColor(raw: String): Color = {
-    let n = strLen(raw);
-    if (n == 0) 0
-    else {
-        let off = if (strByteAt(raw, 0) == 35) 1 else 0;
-        let rem = n - off;
-        if (rem == 6) {
-            rgb(hexPair(raw, off), hexPair(raw, off + 2), hexPair(raw, off + 4))
-        } else if (rem == 8) {
-            rgba(hexPair(raw, off), hexPair(raw, off + 2), hexPair(raw, off + 4), hexPair(raw, off + 6))
-        } else if (rem == 3) {
-            let r = hexNibble(strByteAt(raw, off));
-            let g = hexNibble(strByteAt(raw, off + 1));
-            let b = hexNibble(strByteAt(raw, off + 2));
-            rgb((r << 4) | r, (g << 4) | g, (b << 4) | b)
-        } else 0
-    }
+  let n = strLen(raw);
+  if (n == 0) 0
+  else {
+    let off = if (strByteAt(raw, 0) == 35) 1 else 0;
+    let rem = n - off;
+    if (rem == 6) {
+      rgb(hexPair(raw, off), hexPair(raw, off + 2), hexPair(raw, off + 4))
+    } else if (rem == 8) {
+      rgba(hexPair(raw, off), hexPair(raw, off + 2), hexPair(raw, off + 4), hexPair(raw, off + 6))
+    } else if (rem == 3) {
+      let r = hexNibble(strByteAt(raw, off));
+      let g = hexNibble(strByteAt(raw, off + 1));
+      let b = hexNibble(strByteAt(raw, off + 2));
+      rgb((r << 4) | r, (g << 4) | g, (b << 4) | b)
+    } else 0
+  }
 }
 
 // ============================================================================
@@ -173,95 +173,95 @@ pub verified def hexColor(raw: String): Color = {
 // ============================================================================
 
 pub data FontFamily {
-    FontSans,
-    FontSerif,
-    FontMono,
+  FontSans,
+  FontSerif,
+  FontMono,
 }
 
 pub verified def fontFamilyCode(f: FontFamily): Int
-    ensures r -> r >= 0 && r <= 2
+  ensures r -> r >= 0 && r <= 2
 = match f {
-    FontSans -> 0,
-    FontSerif -> 1,
-    FontMono -> 2,
+  FontSans -> 0,
+  FontSerif -> 1,
+  FontMono -> 2,
 }
 
 pub data TextAlign {
-    AlignLeft,
-    AlignCenter,
-    AlignRight,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
 }
 
 pub verified def textAlignCode(a: TextAlign): Int
-    ensures r -> r >= 0 && r <= 2
+  ensures r -> r >= 0 && r <= 2
 = match a {
-    AlignLeft -> 0,
-    AlignCenter -> 1,
-    AlignRight -> 2,
+  AlignLeft -> 0,
+  AlignCenter -> 1,
+  AlignRight -> 2,
 }
 
 pub data FontSpec {
-    MkFontSpec {
-        fsFamily: FontFamily,
-        fsSize: Float,
-        fsWeight: Int,
-    },
+  MkFontSpec {
+    fsFamily: FontFamily,
+    fsSize: Float,
+    fsWeight: Int,
+  },
 }
 
 pub verified def fontSans(size: Float, weight: Int): FontSpec =
-    MkFontSpec { fsFamily: FontSans, fsSize: size, fsWeight: weight }
+  MkFontSpec { fsFamily: FontSans, fsSize: size, fsWeight: weight }
 
 pub verified def fontSerif(size: Float, weight: Int): FontSpec =
-    MkFontSpec { fsFamily: FontSerif, fsSize: size, fsWeight: weight }
+  MkFontSpec { fsFamily: FontSerif, fsSize: size, fsWeight: weight }
 
 pub verified def fontMono(size: Float, weight: Int): FontSpec =
-    MkFontSpec { fsFamily: FontMono, fsSize: size, fsWeight: weight }
+  MkFontSpec { fsFamily: FontMono, fsSize: size, fsWeight: weight }
 
 /// Decode one UTF-8 codepoint starting at byte offset `idx` in `s`, returning `(codepoint, nextByteIdx)`.
 /// When `idx < 0` or `idx >= strLen(s)`, safely returns `(0, 0)` or `(0, strLen(s))` without out-of-bounds memory access.
 pub verified def utf8DecodeAt(s: String, idx: Int): (Int, Int) = {
-    let n = strLen(s);
-    if (idx < 0) (0, 0)
-    else if (idx >= n) (0, n)
-    else {
-        let b0 = strByteAt(s, idx) & 255;
-        if (b0 < 128) (b0, idx + 1)
-        else if (b0 < 224 && idx < n - 1) {
-            let b1 = strByteAt(s, idx + 1) & 63;
-            (((b0 & 31) << 6) | b1, idx + 2)
-        } else if (b0 < 240 && idx < n - 2) {
-            let b1 = strByteAt(s, idx + 1) & 63;
-            let b2 = strByteAt(s, idx + 2) & 63;
-            (((b0 & 15) << 12) | (b1 << 6) | b2, idx + 3)
-        } else if (idx < n - 3) {
-            let b1 = strByteAt(s, idx + 1) & 63;
-            let b2 = strByteAt(s, idx + 2) & 63;
-            let b3 = strByteAt(s, idx + 3) & 63;
-            (((b0 & 7) << 18) | (b1 << 12) | (b2 << 6) | b3, idx + 4)
-        } else (65533, idx + 1)
-    }
+  let n = strLen(s);
+  if (idx < 0) (0, 0)
+  else if (idx >= n) (0, n)
+  else {
+    let b0 = strByteAt(s, idx) & 255;
+    if (b0 < 128) (b0, idx + 1)
+    else if (b0 < 224 && idx < n - 1) {
+      let b1 = strByteAt(s, idx + 1) & 63;
+      (((b0 & 31) << 6) | b1, idx + 2)
+    } else if (b0 < 240 && idx < n - 2) {
+      let b1 = strByteAt(s, idx + 1) & 63;
+      let b2 = strByteAt(s, idx + 2) & 63;
+      (((b0 & 15) << 12) | (b1 << 6) | b2, idx + 3)
+    } else if (idx < n - 3) {
+      let b1 = strByteAt(s, idx + 1) & 63;
+      let b2 = strByteAt(s, idx + 2) & 63;
+      let b3 = strByteAt(s, idx + 3) & 63;
+      (((b0 & 7) << 18) | (b1 << 12) | (b2 << 6) | b3, idx + 4)
+    } else (65533, idx + 1)
+  }
 }
 
 verified def utf8DecodeCp(s: String, idx: Int): Int =
-    match utf8DecodeAt(s, idx) {
-        (cp, _) -> cp,
-    }
+  match utf8DecodeAt(s, idx) {
+    (cp, _) -> cp,
+  }
 
 verified def utf8DecodeNext(s: String, idx: Int, n: Int): Int
-    requires 0 <= idx && idx < n && n == strLen(s)
-    ensures r -> idx < r && r <= n
+  requires 0 <= idx && idx < n && n == strLen(s)
+  ensures r -> idx < r && r <= n
 = {
-    let b0 = strByteAt(s, idx) & 255;
-    if (b0 < 128) idx + 1
-    else if (b0 < 224 && idx < n - 1) idx + 2
-    else if (b0 < 240 && idx < n - 2) idx + 3
-    else if (idx < n - 3) idx + 4
-    else idx + 1
+  let b0 = strByteAt(s, idx) & 255;
+  if (b0 < 128) idx + 1
+  else if (b0 < 224 && idx < n - 1) idx + 2
+  else if (b0 < 240 && idx < n - 2) idx + 3
+  else if (idx < n - 3) idx + 4
+  else idx + 1
 }
 
 verified def utf8NextFromLead(b0: Int, idx: Int, n: Int): Int
-    requires 0 <= idx && idx < n
-    ensures r -> idx < r && r <= n
+  requires 0 <= idx && idx < n
+  ensures r -> idx < r && r <= n
 = if (b0 < 128) idx + 1
   else if (b0 < 224 && idx < n - 1) idx + 2
   else if (b0 < 240 && idx < n - 2) idx + 3
@@ -269,331 +269,331 @@ verified def utf8NextFromLead(b0: Int, idx: Int, n: Int): Int
   else idx + 1
 
 verified def utf8CpFromLead(s: String, idx: Int, n: Int, b0: Int): Int
-    requires 0 <= idx && idx < n && n == strLen(s)
+  requires 0 <= idx && idx < n && n == strLen(s)
 = if (b0 < 128) b0
   else if (b0 < 224 && idx < n - 1) {
-      let b1 = strByteAt(s, idx + 1) & 63;
-      ((b0 & 31) << 6) | b1
+    let b1 = strByteAt(s, idx + 1) & 63;
+    ((b0 & 31) << 6) | b1
   } else if (b0 < 240 && idx < n - 2) {
-      let b1 = strByteAt(s, idx + 1) & 63;
-      let b2 = strByteAt(s, idx + 2) & 63;
-      ((b0 & 15) << 12) | (b1 << 6) | b2
+    let b1 = strByteAt(s, idx + 1) & 63;
+    let b2 = strByteAt(s, idx + 2) & 63;
+    ((b0 & 15) << 12) | (b1 << 6) | b2
   } else if (idx < n - 3) {
-      let b1 = strByteAt(s, idx + 1) & 63;
-      let b2 = strByteAt(s, idx + 2) & 63;
-      let b3 = strByteAt(s, idx + 3) & 63;
-      ((b0 & 7) << 18) | (b1 << 12) | (b2 << 6) | b3
+    let b1 = strByteAt(s, idx + 1) & 63;
+    let b2 = strByteAt(s, idx + 2) & 63;
+    let b3 = strByteAt(s, idx + 3) & 63;
+    ((b0 & 7) << 18) | (b1 << 12) | (b2 << 6) | b3
   } else 65533
 
 verified def isUnicodeSpace(cp: Int): Bool =
-    cp == 32 || cp == 9 || cp == 10 || cp == 13 || cp == 12288
+  cp == 32 || cp == 9 || cp == 10 || cp == 13 || cp == 12288
 
 verified def floatLeFlag(a: Float, b: Float): Int = if (a <= b) 1 else 0
 verified def floatGtFlag(a: Float, b: Float): Int = if (a > b) 1 else 0
 
 pub verified def revListIter(xs: List a): List a = {
-    let cur = cell xs;
-    let out: Cell (List a) = cell Nil;
-    while (match @cur { Nil -> false, _ -> true }) {
-        let nextCur = match @cur {
-            Cons(h, t) -> {
-                out <- Cons(h, @out);
-                t
-            },
-            Nil -> Nil,
-        };
-        cur <- nextCur
+  let cur = cell xs;
+  let out: Cell (List a) = cell Nil;
+  while (match @cur { Nil -> false, _ -> true }) {
+    let nextCur = match @cur {
+      Cons(h, t) -> {
+        out <- Cons(h, @out);
+        t
+      },
+      Nil -> Nil,
     };
-    @out
+    cur <- nextCur
+  };
+  @out
 }
 
 pub verified def utf8Trim(s: String): String = {
-    let n = strLen(s);
-    let start = cell 0;
-    let scanStart = cell (0 < n);
-    while (@scanStart)
-        invariant 0 <= @start && @start <= n
+  let n = strLen(s);
+  let start = cell 0;
+  let scanStart = cell (0 < n);
+  while (@scanStart)
+    invariant 0 <= @start && @start <= n
+  {
+    let st = @start;
+    let nextSt = if (st < n) {
+      let cp = utf8DecodeCp(s, st);
+      if (isUnicodeSpace(cp)) utf8DecodeNext(s, st, n) else st
+    } else st;
+    let keepGoing = if (st < n) {
+      let cp = utf8DecodeCp(s, st);
+      isUnicodeSpace(cp) && nextSt < n
+    } else false;
+    start <- nextSt;
+    scanStart <- keepGoing
+  };
+  let s0 = @start;
+  if (s0 >= n) ""
+  else {
+    let lastNonSpaceEnd = cell s0;
+    let cur = cell s0;
+    while (@cur < n)
+      invariant 0 <= s0 && s0 <= @lastNonSpaceEnd
+      && @lastNonSpaceEnd <= @cur && @cur <= n
+      decreases n - @cur
     {
-        let st = @start;
-        let nextSt = if (st < n) {
-            let cp = utf8DecodeCp(s, st);
-            if (isUnicodeSpace(cp)) utf8DecodeNext(s, st, n) else st
-        } else st;
-        let keepGoing = if (st < n) {
-            let cp = utf8DecodeCp(s, st);
-            isUnicodeSpace(cp) && nextSt < n
-        } else false;
-        start <- nextSt;
-        scanStart <- keepGoing
+      let c = @cur;
+      let cp = utf8DecodeCp(s, c);
+      let nextIdx = utf8DecodeNext(s, c, n);
+      let curLast = @lastNonSpaceEnd;
+      let nextLast = if (!isUnicodeSpace(cp)) nextIdx else curLast;
+      lastNonSpaceEnd <- nextLast;
+      cur <- nextIdx
     };
-    let s0 = @start;
-    if (s0 >= n) ""
-    else {
-        let lastNonSpaceEnd = cell s0;
-        let cur = cell s0;
-        while (@cur < n)
-            invariant 0 <= s0 && s0 <= @lastNonSpaceEnd
-                && @lastNonSpaceEnd <= @cur && @cur <= n
-            decreases n - @cur
-        {
-            let c = @cur;
-            let cp = utf8DecodeCp(s, c);
-            let nextIdx = utf8DecodeNext(s, c, n);
-            let curLast = @lastNonSpaceEnd;
-            let nextLast = if (!isUnicodeSpace(cp)) nextIdx else curLast;
-            lastNonSpaceEnd <- nextLast;
-            cur <- nextIdx
-        };
-        strSlice(s, s0, @lastNonSpaceEnd)
-    }
+    strSlice(s, s0, @lastNonSpaceEnd)
+  }
 }
 
 pub verified def codepointWidthFactor(cp: Int, isMono: Bool): Float =
-    if (isMono) {
-        if (cp >= 11904) 1.0 else 0.60
-    } else if (cp == 32) 0.28
-    else if (cp < 127) {
-        if (cp == 73 || cp == 105 || cp == 108 || cp == 46 || cp == 44 || cp == 58 || cp == 59 || cp == 39 || cp == 33 || cp == 124) 0.28
-        else if (cp == 102 || cp == 106 || cp == 114 || cp == 116) 0.35
-        else if (cp == 99 || cp == 115 || cp == 118 || cp == 120 || cp == 121 || cp == 122) 0.48
-        else if (cp == 77 || cp == 87 || cp == 109 || cp == 119) 0.76
-        else if (cp >= 65 && cp <= 90) 0.64
-        else 0.53
-    } else if (cp >= 8192 && cp <= 8303) 0.55
-    else if (cp == 183) 0.45
-    else 1.0
+  if (isMono) {
+    if (cp >= 11904) 1.0 else 0.60
+  } else if (cp == 32) 0.28
+  else if (cp < 127) {
+    if (cp == 73 || cp == 105 || cp == 108 || cp == 46 || cp == 44 || cp == 58 || cp == 59 || cp == 39 || cp == 33 || cp == 124) 0.28
+    else if (cp == 102 || cp == 106 || cp == 114 || cp == 116) 0.35
+    else if (cp == 99 || cp == 115 || cp == 118 || cp == 120 || cp == 121 || cp == 122) 0.48
+    else if (cp == 77 || cp == 87 || cp == 109 || cp == 119) 0.76
+    else if (cp >= 65 && cp <= 90) 0.64
+    else 0.53
+  } else if (cp >= 8192 && cp <= 8303) 0.55
+  else if (cp == 183) 0.45
+  else 1.0
 
 def buildAsciiPropWidthLut(): MutArray Float = {
-    let lut = arrayNew(128, 0.53);
-    let i = cell 0;
-    while (@i < 128) {
-        let cp = @i;
-        arraySet(lut, cp, codepointWidthFactor(cp, false));
-        i <- cp + 1
-    };
-    lut
+  let lut = arrayNew(128, 0.53);
+  let i = cell 0;
+  while (@i < 128) {
+    let cp = @i;
+    arraySet(lut, cp, codepointWidthFactor(cp, false));
+    i <- cp + 1
+  };
+  lut
 }
 
 def asciiPropWidthLut: ImmArray Float = arrayFreeze(buildAsciiPropWidthLut())
 
 verified def asciiWidthAt(lut: ImmArray Float, b0: Int): Float =
-    if (b0 >= 0 && b0 < immArrayLen(lut)) immArrayGet(lut, b0) else 0.53
+  if (b0 >= 0 && b0 < immArrayLen(lut)) immArrayGet(lut, b0) else 0.53
 
 verified def strByteU8(s: String, idx: Int): Int
-    requires 0 <= idx && idx < strLen(s)
-    ensures r -> 0 <= r && r <= 255
+  requires 0 <= idx && idx < strLen(s)
+  ensures r -> 0 <= r && r <= 255
 = strByteAt(s, idx) & 255
 
 verified def utf8StepIdx(b0: Int, idx: Int, n: Int): Int
-    requires 0 <= idx && idx < n
-    ensures r -> idx < r && r <= n
+  requires 0 <= idx && idx < n
+  ensures r -> idx < r && r <= n
 = if (b0 < 128) idx + 1
   else if (b0 >= 228 && b0 <= 233 && idx < n - 2) idx + 3
   else utf8NextFromLead(b0, idx, n)
 
 verified def charWidthFactorFast(s: String, idx: Int, n: Int, b0: Int, isMono: Bool): Float
-    requires 0 <= idx && idx < n && n == strLen(s)
+  requires 0 <= idx && idx < n && n == strLen(s)
 = if (b0 < 128) (if (isMono) 0.60 else asciiWidthAt(asciiPropWidthLut, b0))
   else if (b0 >= 228 && b0 <= 233 && idx < n - 2) 1.0
   else codepointWidthFactor(utf8CpFromLead(s, idx, n, b0), isMono)
 
 pub verified def measureTextWidth(font: FontSpec, s: String): Float = {
-    let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-    let n = strLen(s);
-    let cur = cell 0;
-    let units = cell 0.0;
-    while (@cur < n)
-        invariant 0 <= @cur && @cur <= n
-        decreases n - @cur
-    {
-        let c = @cur;
-        let b0 = strByteU8(s, c);
-        let nextIdx = utf8StepIdx(b0, c, n);
-        let wf = charWidthFactorFast(s, c, n, b0, isMono);
-        units <- @units + wf;
-        cur <- nextIdx
-    };
-    @units * font.fsSize
+  let isMono = match font.fsFamily { FontMono -> true, _ -> false };
+  let n = strLen(s);
+  let cur = cell 0;
+  let units = cell 0.0;
+  while (@cur < n)
+    invariant 0 <= @cur && @cur <= n
+    decreases n - @cur
+  {
+    let c = @cur;
+    let b0 = strByteU8(s, c);
+    let nextIdx = utf8StepIdx(b0, c, n);
+    let wf = charWidthFactorFast(s, c, n, b0, isMono);
+    units <- @units + wf;
+    cur <- nextIdx
+  };
+  @units * font.fsSize
 }
 
 pub verified def truncateWithEllipsis(font: FontSpec, maxW: Float, s: String): String =
-    if (maxW <= 0.0) ""
-    else if (measureTextWidth(font, s) <= maxW) s
+  if (maxW <= 0.0) ""
+  else if (measureTextWidth(font, s) <= maxW) s
+  else {
+    let ellW = font.fsSize * 0.85;
+    if (maxW < ellW) ""
     else {
-        let ellW = font.fsSize * 0.85;
-        if (maxW < ellW) ""
-        else {
-            let budget = maxFloat(0.0, maxW - ellW);
-            let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-            let sz = font.fsSize;
-            let n = strLen(s);
-            let endPos = cell 0;
-            let scan = cell 0;
-            let accW = cell 0.0;
-            while (@scan < n)
-                invariant 0 <= @endPos && @endPos <= @scan && @scan <= n
-                decreases n - @scan
-            {
-                let cs = @scan;
-                let ce = @endPos;
-                let curAcc = @accW;
-                let b0 = strByteU8(s, cs);
-                let nextIdx = utf8StepIdx(b0, cs, n);
-                let wf = charWidthFactorFast(s, cs, n, b0, isMono);
-                let w = wf * sz;
-                let overF = floatGtFlag(curAcc + w, budget);
-                let nextAcc = if (overF == 1) curAcc else curAcc + w;
-                let nextEnd = if (overF == 1) ce else nextIdx;
-                let nextScan = if (overF == 1) n else nextIdx;
-                accW <- nextAcc;
-                endPos <- nextEnd;
-                scan <- nextScan
-            };
-            strSlice(s, 0, @endPos) + "…"
-        }
+      let budget = maxFloat(0.0, maxW - ellW);
+      let isMono = match font.fsFamily { FontMono -> true, _ -> false };
+      let sz = font.fsSize;
+      let n = strLen(s);
+      let endPos = cell 0;
+      let scan = cell 0;
+      let accW = cell 0.0;
+      while (@scan < n)
+        invariant 0 <= @endPos && @endPos <= @scan && @scan <= n
+        decreases n - @scan
+      {
+        let cs = @scan;
+        let ce = @endPos;
+        let curAcc = @accW;
+        let b0 = strByteU8(s, cs);
+        let nextIdx = utf8StepIdx(b0, cs, n);
+        let wf = charWidthFactorFast(s, cs, n, b0, isMono);
+        let w = wf * sz;
+        let overF = floatGtFlag(curAcc + w, budget);
+        let nextAcc = if (overF == 1) curAcc else curAcc + w;
+        let nextEnd = if (overF == 1) ce else nextIdx;
+        let nextScan = if (overF == 1) n else nextIdx;
+        accW <- nextAcc;
+        endPos <- nextEnd;
+        scan <- nextScan
+      };
+      strSlice(s, 0, @endPos) + "…"
     }
+  }
 
 verified def isCjkNoBreakStart(cp: Int): Bool =
-    cp == 65292 || cp == 12290 || cp == 65281 || cp == 65311
-    || cp == 65307 || cp == 65306 || cp == 12289
-    || cp == 12301 || cp == 12303 || cp == 12305 || cp == 65289
-    || cp == 44 || cp == 46 || cp == 33 || cp == 63
+  cp == 65292 || cp == 12290 || cp == 65281 || cp == 65311
+  || cp == 65307 || cp == 65306 || cp == 12289
+  || cp == 12301 || cp == 12303 || cp == 12305 || cp == 65289
+  || cp == 44 || cp == 46 || cp == 33 || cp == 63
 
 verified def wrapCharIsNl(s: String, idx: Int, n: Int, b0: Int): Bool
-    requires 0 <= idx && idx < n && n == strLen(s)
+  requires 0 <= idx && idx < n && n == strLen(s)
 = if (b0 < 128) b0 == 10
   else if (b0 >= 228 && b0 <= 233 && idx < n - 2) false
   else utf8CpFromLead(s, idx, n, b0) == 10
 
 verified def wrapCharNoBreak(s: String, idx: Int, n: Int, b0: Int): Bool
-    requires 0 <= idx && idx < n && n == strLen(s)
+  requires 0 <= idx && idx < n && n == strLen(s)
 = if (b0 >= 228 && b0 <= 233 && idx < n - 2) false
-  else if (b0 < 128) (b0 == 44 || b0 == 46 || b0 == 33 || b0 == 63)
-  else isCjkNoBreakStart(utf8CpFromLead(s, idx, n, b0))
+else if (b0 < 128) (b0 == 44 || b0 == 46 || b0 == 33 || b0 == 63)
+else isCjkNoBreakStart(utf8CpFromLead(s, idx, n, b0))
 
 /// Compute wrapped `(lineCount, maxLineWidth)` in a single pass with zero `strSlice` or `List` allocations.
 pub verified def measureWrappedParagraph(font: FontSpec, maxW: Float, s: String): (Int, Float) = {
-    let sz = font.fsSize;
-    let limit = maxFloat(sz * 1.5, maxW);
-    let noBreakLimit = limit + sz * 0.95;
-    let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-    let n = strLen(s);
-    if (n == 0) (1, 0.0)
-    else {
-        let lineCount = cell 1;
-        let lineStart = cell 0;
-        let cur = cell 0;
-        let curW = cell 0.0;
-        let maxLineW = cell 0.0;
-        while (@cur < n)
-            invariant 0 <= @lineStart && @lineStart <= @cur && @cur <= n
-            decreases n - @cur
-        {
-            let idx = @cur;
-            let ls = @lineStart;
-            let b0 = strByteU8(s, idx);
-            let prevW = @curW;
-            let nextIdx = utf8StepIdx(b0, idx, n);
-            let isNl = wrapCharIsNl(s, idx, n, b0);
-            let cw = if (isNl) 0.0 else charWidthFactorFast(s, idx, n, b0, isMono) * sz;
-            let noBreak = wrapCharNoBreak(s, idx, n, b0);
-            let effLimit = if (noBreak) noBreakLimit else limit;
-            let overF = floatGtFlag(prevW + cw, effLimit);
-            let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
-            let finishedLine = isNl || wrapNow == 1;
-            if (finishedLine && prevW > @maxLineW) maxLineW <- prevW else ();
-            if (finishedLine) lineCount <- @lineCount + 1 else ();
-            let nextLs0 = if (wrapNow == 1) idx else ls;
-            let nextLs = if (isNl) nextIdx else nextLs0;
-            let nextW0 = if (wrapNow == 1) cw else prevW + cw;
-            let nextW = if (isNl) 0.0 else nextW0;
-            lineStart <- nextLs;
-            curW <- nextW;
-            cur <- nextIdx
-        };
-        let tailW = @curW;
-        let bestW = if (tailW > @maxLineW) tailW else @maxLineW;
-        (@lineCount, bestW)
-    }
+  let sz = font.fsSize;
+  let limit = maxFloat(sz * 1.5, maxW);
+  let noBreakLimit = limit + sz * 0.95;
+  let isMono = match font.fsFamily { FontMono -> true, _ -> false };
+  let n = strLen(s);
+  if (n == 0) (1, 0.0)
+  else {
+    let lineCount = cell 1;
+    let lineStart = cell 0;
+    let cur = cell 0;
+    let curW = cell 0.0;
+    let maxLineW = cell 0.0;
+    while (@cur < n)
+      invariant 0 <= @lineStart && @lineStart <= @cur && @cur <= n
+      decreases n - @cur
+    {
+      let idx = @cur;
+      let ls = @lineStart;
+      let b0 = strByteU8(s, idx);
+      let prevW = @curW;
+      let nextIdx = utf8StepIdx(b0, idx, n);
+      let isNl = wrapCharIsNl(s, idx, n, b0);
+      let cw = if (isNl) 0.0 else charWidthFactorFast(s, idx, n, b0, isMono) * sz;
+      let noBreak = wrapCharNoBreak(s, idx, n, b0);
+      let effLimit = if (noBreak) noBreakLimit else limit;
+      let overF = floatGtFlag(prevW + cw, effLimit);
+      let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
+      let finishedLine = isNl || wrapNow == 1;
+      if (finishedLine && prevW > @maxLineW) maxLineW <- prevW else ();
+      if (finishedLine) lineCount <- @lineCount + 1 else ();
+      let nextLs0 = if (wrapNow == 1) idx else ls;
+      let nextLs = if (isNl) nextIdx else nextLs0;
+      let nextW0 = if (wrapNow == 1) cw else prevW + cw;
+      let nextW = if (isNl) 0.0 else nextW0;
+      lineStart <- nextLs;
+      curW <- nextW;
+      cur <- nextIdx
+    };
+    let tailW = @curW;
+    let bestW = if (tailW > @maxLineW) tailW else @maxLineW;
+    (@lineCount, bestW)
+  }
 }
 
 pub verified def wrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: String): (List String, Float) = {
-    let sz = font.fsSize;
-    let limit = maxFloat(sz * 1.5, maxW);
-    let noBreakLimit = limit + sz * 0.95;
-    let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-    let n = strLen(s);
-    if (n == 0) ([""], 0.0)
-    else {
-        let linesRev: Cell (List String) = cell Nil;
-        let lineStart = cell 0;
-        let cur = cell 0;
-        let curW = cell 0.0;
-        let maxLineW = cell 0.0;
-        while (@cur < n)
-            invariant 0 <= @lineStart && @lineStart <= @cur && @cur <= n
-            decreases n - @cur
-        {
-            let idx = @cur;
-            let ls = @lineStart;
-            let b0 = strByteU8(s, idx);
-            let prevW = @curW;
-            let curLines = @linesRev;
-            let nextIdx = utf8StepIdx(b0, idx, n);
-            let isNl = wrapCharIsNl(s, idx, n, b0);
-            let cw = if (isNl) 0.0 else charWidthFactorFast(s, idx, n, b0, isMono) * sz;
-            let noBreak = wrapCharNoBreak(s, idx, n, b0);
-            let effLimit = if (noBreak) noBreakLimit else limit;
-            let overF = floatGtFlag(prevW + cw, effLimit);
-            let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
-            let finishedLine = isNl || wrapNow == 1;
-            if (finishedLine && prevW > @maxLineW) maxLineW <- prevW else ();
-            let nextLines = if (finishedLine) Cons(strSlice(s, ls, idx), curLines) else curLines;
-            let nextLs0 = if (wrapNow == 1) idx else ls;
-            let nextLs = if (isNl) nextIdx else nextLs0;
-            let nextW0 = if (wrapNow == 1) cw else prevW + cw;
-            let nextW = if (isNl) 0.0 else nextW0;
-            linesRev <- nextLines;
-            lineStart <- nextLs;
-            curW <- nextW;
-            cur <- nextIdx
-        };
-        let tailW = @curW;
-        let bestW = if (tailW > @maxLineW) tailW else @maxLineW;
-        let tail = strSlice(s, @lineStart, n);
-        (revListIter(Cons(tail, @linesRev)), bestW)
-    }
+  let sz = font.fsSize;
+  let limit = maxFloat(sz * 1.5, maxW);
+  let noBreakLimit = limit + sz * 0.95;
+  let isMono = match font.fsFamily { FontMono -> true, _ -> false };
+  let n = strLen(s);
+  if (n == 0) ([""], 0.0)
+  else {
+    let linesRev: Cell (List String) = cell Nil;
+    let lineStart = cell 0;
+    let cur = cell 0;
+    let curW = cell 0.0;
+    let maxLineW = cell 0.0;
+    while (@cur < n)
+      invariant 0 <= @lineStart && @lineStart <= @cur && @cur <= n
+      decreases n - @cur
+    {
+      let idx = @cur;
+      let ls = @lineStart;
+      let b0 = strByteU8(s, idx);
+      let prevW = @curW;
+      let curLines = @linesRev;
+      let nextIdx = utf8StepIdx(b0, idx, n);
+      let isNl = wrapCharIsNl(s, idx, n, b0);
+      let cw = if (isNl) 0.0 else charWidthFactorFast(s, idx, n, b0, isMono) * sz;
+      let noBreak = wrapCharNoBreak(s, idx, n, b0);
+      let effLimit = if (noBreak) noBreakLimit else limit;
+      let overF = floatGtFlag(prevW + cw, effLimit);
+      let wrapNow = if (!isNl && overF == 1 && idx > ls) 1 else 0;
+      let finishedLine = isNl || wrapNow == 1;
+      if (finishedLine && prevW > @maxLineW) maxLineW <- prevW else ();
+      let nextLines = if (finishedLine) Cons(strSlice(s, ls, idx), curLines) else curLines;
+      let nextLs0 = if (wrapNow == 1) idx else ls;
+      let nextLs = if (isNl) nextIdx else nextLs0;
+      let nextW0 = if (wrapNow == 1) cw else prevW + cw;
+      let nextW = if (isNl) 0.0 else nextW0;
+      linesRev <- nextLines;
+      lineStart <- nextLs;
+      curW <- nextW;
+      cur <- nextIdx
+    };
+    let tailW = @curW;
+    let bestW = if (tailW > @maxLineW) tailW else @maxLineW;
+    let tail = strSlice(s, @lineStart, n);
+    (revListIter(Cons(tail, @linesRev)), bestW)
+  }
 }
 
 pub verified def wrapTextLines(font: FontSpec, maxW: Float, s: String): List String =
-    match wrapTextLinesWithWidth(font, maxW, s) {
-        (lines, _) -> lines,
-    }
+  match wrapTextLinesWithWidth(font, maxW, s) {
+    (lines, _) -> lines,
+  }
 
 // ----------------------------------------------------------------------------
 // Deterministic 2-Generation Hot/Warm Text Width & Paragraph Wrap Caches
 // ----------------------------------------------------------------------------
 
 data WidthCacheEntry {
-    wceMono: Bool,
-    wceSize: Float,
-    wceWidth: Float,
+  wceMono: Bool,
+  wceSize: Float,
+  wceWidth: Float,
 }
 
 data ParaMeasureEntry {
-    pmeMono: Bool,
-    pmeSize: Float,
-    pmeMaxW: Float,
-    pmeLineCount: Int,
-    pmeMaxLineW: Float,
+  pmeMono: Bool,
+  pmeSize: Float,
+  pmeMaxW: Float,
+  pmeLineCount: Int,
+  pmeMaxLineW: Float,
 }
 
 data ParaWrapEntry {
-    pweMono: Bool,
-    pweSize: Float,
-    pweMaxW: Float,
-    pweLines: List String,
-    pweMaxLineW: Float,
+  pweMono: Bool,
+  pweSize: Float,
+  pweMaxW: Float,
+  pweLines: List String,
+  pweMaxLineW: Float,
 }
 
 def widthCacheLock: AtomicInt = atomicNew(0)
@@ -612,195 +612,195 @@ def paraWrapWarmBuckets: Cell (Map Int (Map String ParaWrapEntry)) = cell mapNew
 def paraWrapCacheEntries: Cell Int = cell 0
 
 verified def textFontCacheKey(isMono: Bool, sz: Float): Int =
-    (if (isMono) 1 else 0) ^ (floatToBits64(sz) * 1099511628211)
+  (if (isMono) 1 else 0) ^ (floatToBits64(sz) * 1099511628211)
 
 verified def textWrapCacheKey(isMono: Bool, sz: Float, maxW: Float): Int =
-    ((if (isMono) 1 else 0) ^ (floatToBits64(sz) * 1099511628211)) ^ (floatToBits64(maxW) * 2654435761)
+  ((if (isMono) 1 else 0) ^ (floatToBits64(sz) * 1099511628211)) ^ (floatToBits64(maxW) * 2654435761)
 
 verified def putWidthHot(fk: Int, s: String, e: WidthCacheEntry): Void = {
-    if (@widthCacheEntries >= 2048) {
-        let oldWarm = @widthWarmBuckets;
-        mapClear(oldWarm);
-        widthWarmBuckets <- @widthHotBuckets;
-        widthHotBuckets <- oldWarm;
-        widthCacheEntries <- 0
-    } else ();
-    let curHot = @widthHotBuckets;
-    let b = match mapGet(curHot, fk) {
-        Some(ex) -> ex,
-        None -> { let nb: Map String WidthCacheEntry = mapNew(); mapInsert(curHot, fk, nb); nb },
-    };
-    mapInsert(b, s, e);
-    widthCacheEntries <- @widthCacheEntries + 1
+  if (@widthCacheEntries >= 2048) {
+    let oldWarm = @widthWarmBuckets;
+    mapClear(oldWarm);
+    widthWarmBuckets <- @widthHotBuckets;
+    widthHotBuckets <- oldWarm;
+    widthCacheEntries <- 0
+  } else ();
+  let curHot = @widthHotBuckets;
+  let b = match mapGet(curHot, fk) {
+    Some(ex) -> ex,
+    None -> { let nb: Map String WidthCacheEntry = mapNew(); mapInsert(curHot, fk, nb); nb },
+  };
+  mapInsert(b, s, e);
+  widthCacheEntries <- @widthCacheEntries + 1
 }
 
 verified def putParaMeasHot(wk: Int, s: String, e: ParaMeasureEntry): Void = {
-    if (@paraMeasCacheEntries >= 2048) {
-        let oldWarm = @paraMeasWarmBuckets;
-        mapClear(oldWarm);
-        paraMeasWarmBuckets <- @paraMeasHotBuckets;
-        paraMeasHotBuckets <- oldWarm;
-        paraMeasCacheEntries <- 0
-    } else ();
-    let curHot = @paraMeasHotBuckets;
-    let b = match mapGet(curHot, wk) {
-        Some(ex) -> ex,
-        None -> { let nb: Map String ParaMeasureEntry = mapNew(); mapInsert(curHot, wk, nb); nb },
-    };
-    mapInsert(b, s, e);
-    paraMeasCacheEntries <- @paraMeasCacheEntries + 1
+  if (@paraMeasCacheEntries >= 2048) {
+    let oldWarm = @paraMeasWarmBuckets;
+    mapClear(oldWarm);
+    paraMeasWarmBuckets <- @paraMeasHotBuckets;
+    paraMeasHotBuckets <- oldWarm;
+    paraMeasCacheEntries <- 0
+  } else ();
+  let curHot = @paraMeasHotBuckets;
+  let b = match mapGet(curHot, wk) {
+    Some(ex) -> ex,
+    None -> { let nb: Map String ParaMeasureEntry = mapNew(); mapInsert(curHot, wk, nb); nb },
+  };
+  mapInsert(b, s, e);
+  paraMeasCacheEntries <- @paraMeasCacheEntries + 1
 }
 
 verified def putParaWrapHot(wk: Int, s: String, e: ParaWrapEntry): Void = {
-    if (@paraWrapCacheEntries >= 1024) {
-        let oldWarm = @paraWrapWarmBuckets;
-        mapClear(oldWarm);
-        paraWrapWarmBuckets <- @paraWrapHotBuckets;
-        paraWrapHotBuckets <- oldWarm;
-        paraWrapCacheEntries <- 0
-    } else ();
-    let curHot = @paraWrapHotBuckets;
-    let b = match mapGet(curHot, wk) {
-        Some(ex) -> ex,
-        None -> { let nb: Map String ParaWrapEntry = mapNew(); mapInsert(curHot, wk, nb); nb },
-    };
-    mapInsert(b, s, e);
-    paraWrapCacheEntries <- @paraWrapCacheEntries + 1
+  if (@paraWrapCacheEntries >= 1024) {
+    let oldWarm = @paraWrapWarmBuckets;
+    mapClear(oldWarm);
+    paraWrapWarmBuckets <- @paraWrapHotBuckets;
+    paraWrapHotBuckets <- oldWarm;
+    paraWrapCacheEntries <- 0
+  } else ();
+  let curHot = @paraWrapHotBuckets;
+  let b = match mapGet(curHot, wk) {
+    Some(ex) -> ex,
+    None -> { let nb: Map String ParaWrapEntry = mapNew(); mapInsert(curHot, wk, nb); nb },
+  };
+  mapInsert(b, s, e);
+  paraWrapCacheEntries <- @paraWrapCacheEntries + 1
 }
 
 /// Cached exact `measureTextWidth` (thread-safe 2-generation bounded cache; empty/NaN/Inf/long/contended bypass cleanly).
 pub verified def cachedMeasureTextWidth(font: FontSpec, s: String): Float = {
-    let n = strLen(s);
-    let sz = font.fsSize;
-    if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0)) measureTextWidth(font, s)
-    else if (atomicCas(widthCacheLock, 0, 1)) {
-        let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-        let fk = textFontCacheKey(isMono, sz);
-        let hitHot = match mapGet(@widthHotBuckets, fk) {
-            Some(b) -> match mapGet(b, s) {
-                Some(e) -> if (e.wceMono == isMono && e.wceSize == sz) Some(e.wceWidth) else None,
-                None -> None,
-            },
+  let n = strLen(s);
+  let sz = font.fsSize;
+  if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0)) measureTextWidth(font, s)
+  else if (atomicCas(widthCacheLock, 0, 1)) {
+    let isMono = match font.fsFamily { FontMono -> true, _ -> false };
+    let fk = textFontCacheKey(isMono, sz);
+    let hitHot = match mapGet(@widthHotBuckets, fk) {
+      Some(b) -> match mapGet(b, s) {
+        Some(e) -> if (e.wceMono == isMono && e.wceSize == sz) Some(e.wceWidth) else None,
+        None -> None,
+      },
+      None -> None,
+    };
+    let res = match hitHot {
+      Some(w) -> w,
+      None -> {
+        let hitWarm = match mapGet(@widthWarmBuckets, fk) {
+          Some(wb) -> match mapGet(wb, s) {
+            Some(e) -> if (e.wceMono == isMono && e.wceSize == sz) Some(e) else None,
             None -> None,
+          },
+          None -> None,
         };
-        let res = match hitHot {
-            Some(w) -> w,
-            None -> {
-                let hitWarm = match mapGet(@widthWarmBuckets, fk) {
-                    Some(wb) -> match mapGet(wb, s) {
-                        Some(e) -> if (e.wceMono == isMono && e.wceSize == sz) Some(e) else None,
-                        None -> None,
-                    },
-                    None -> None,
-                };
-                match hitWarm {
-                    Some(e) -> {
-                        putWidthHot(fk, s, e);
-                        e.wceWidth
-                    },
-                    None -> {
-                        let w = measureTextWidth(font, s);
-                        putWidthHot(fk, s, WidthCacheEntry { wceMono: isMono, wceSize: sz, wceWidth: w });
-                        w
-                    },
-                }
-            },
-        };
-        atomicStore(widthCacheLock, 0);
-        res
-    } else {
-        measureTextWidth(font, s)
-    }
+        match hitWarm {
+          Some(e) -> {
+            putWidthHot(fk, s, e);
+            e.wceWidth
+          },
+          None -> {
+            let w = measureTextWidth(font, s);
+            putWidthHot(fk, s, WidthCacheEntry { wceMono: isMono, wceSize: sz, wceWidth: w });
+            w
+          },
+        }
+      },
+    };
+    atomicStore(widthCacheLock, 0);
+    res
+  } else {
+    measureTextWidth(font, s)
+  }
 }
 
 /// Cached exact `measureWrappedParagraph` (thread-safe zero-slice measurement with O(1) hit on repeated frames).
 pub verified def cachedMeasureWrappedParagraph(font: FontSpec, maxW: Float, s: String): (Int, Float) = {
-    let n = strLen(s);
-    let sz = font.fsSize;
-    if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) measureWrappedParagraph(font, maxW, s)
-    else if (atomicCas(paraMeasCacheLock, 0, 1)) {
-        let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-        let wk = textWrapCacheKey(isMono, sz, maxW);
-        let hitHot = match mapGet(@paraMeasHotBuckets, wk) {
-            Some(b) -> match mapGet(b, s) {
-                Some(e) -> if (e.pmeMono == isMono && e.pmeSize == sz && e.pmeMaxW == maxW) Some((e.pmeLineCount, e.pmeMaxLineW)) else None,
-                None -> None,
-            },
+  let n = strLen(s);
+  let sz = font.fsSize;
+  if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) measureWrappedParagraph(font, maxW, s)
+  else if (atomicCas(paraMeasCacheLock, 0, 1)) {
+    let isMono = match font.fsFamily { FontMono -> true, _ -> false };
+    let wk = textWrapCacheKey(isMono, sz, maxW);
+    let hitHot = match mapGet(@paraMeasHotBuckets, wk) {
+      Some(b) -> match mapGet(b, s) {
+        Some(e) -> if (e.pmeMono == isMono && e.pmeSize == sz && e.pmeMaxW == maxW) Some((e.pmeLineCount, e.pmeMaxLineW)) else None,
+        None -> None,
+      },
+      None -> None,
+    };
+    let res = match hitHot {
+      Some(r) -> r,
+      None -> {
+        let hitWarm = match mapGet(@paraMeasWarmBuckets, wk) {
+          Some(wb) -> match mapGet(wb, s) {
+            Some(e) -> if (e.pmeMono == isMono && e.pmeSize == sz && e.pmeMaxW == maxW) Some(e) else None,
             None -> None,
+          },
+          None -> None,
         };
-        let res = match hitHot {
-            Some(r) -> r,
-            None -> {
-                let hitWarm = match mapGet(@paraMeasWarmBuckets, wk) {
-                    Some(wb) -> match mapGet(wb, s) {
-                        Some(e) -> if (e.pmeMono == isMono && e.pmeSize == sz && e.pmeMaxW == maxW) Some(e) else None,
-                        None -> None,
-                    },
-                    None -> None,
-                };
-                match hitWarm {
-                    Some(e) -> {
-                        putParaMeasHot(wk, s, e);
-                        (e.pmeLineCount, e.pmeMaxLineW)
-                    },
-                    None -> {
-                        let (lc, mw) = measureWrappedParagraph(font, maxW, s);
-                        putParaMeasHot(wk, s, ParaMeasureEntry { pmeMono: isMono, pmeSize: sz, pmeMaxW: maxW, pmeLineCount: lc, pmeMaxLineW: mw });
-                        (lc, mw)
-                    },
-                }
-            },
-        };
-        atomicStore(paraMeasCacheLock, 0);
-        res
-    } else {
-        measureWrappedParagraph(font, maxW, s)
-    }
+        match hitWarm {
+          Some(e) -> {
+            putParaMeasHot(wk, s, e);
+            (e.pmeLineCount, e.pmeMaxLineW)
+          },
+          None -> {
+            let (lc, mw) = measureWrappedParagraph(font, maxW, s);
+            putParaMeasHot(wk, s, ParaMeasureEntry { pmeMono: isMono, pmeSize: sz, pmeMaxW: maxW, pmeLineCount: lc, pmeMaxLineW: mw });
+            (lc, mw)
+          },
+        }
+      },
+    };
+    atomicStore(paraMeasCacheLock, 0);
+    res
+  } else {
+    measureWrappedParagraph(font, maxW, s)
+  }
 }
 
 /// Cached exact `wrapTextLinesWithWidth` for visible paragraphs (thread-safe 2-generation cache).
 pub verified def cachedWrapTextLinesWithWidth(font: FontSpec, maxW: Float, s: String): (List String, Float) = {
-    let n = strLen(s);
-    let sz = font.fsSize;
-    if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) wrapTextLinesWithWidth(font, maxW, s)
-    else if (atomicCas(paraWrapCacheLock, 0, 1)) {
-        let isMono = match font.fsFamily { FontMono -> true, _ -> false };
-        let wk = textWrapCacheKey(isMono, sz, maxW);
-        let hitHot = match mapGet(@paraWrapHotBuckets, wk) {
-            Some(b) -> match mapGet(b, s) {
-                Some(e) -> if (e.pweMono == isMono && e.pweSize == sz && e.pweMaxW == maxW) Some((e.pweLines, e.pweMaxLineW)) else None,
-                None -> None,
-            },
+  let n = strLen(s);
+  let sz = font.fsSize;
+  if (n == 0 || n > 512 || !(sz > 0.0 && sz < 1000.0) || !(maxW >= 0.0 && maxW < 1000000.0)) wrapTextLinesWithWidth(font, maxW, s)
+  else if (atomicCas(paraWrapCacheLock, 0, 1)) {
+    let isMono = match font.fsFamily { FontMono -> true, _ -> false };
+    let wk = textWrapCacheKey(isMono, sz, maxW);
+    let hitHot = match mapGet(@paraWrapHotBuckets, wk) {
+      Some(b) -> match mapGet(b, s) {
+        Some(e) -> if (e.pweMono == isMono && e.pweSize == sz && e.pweMaxW == maxW) Some((e.pweLines, e.pweMaxLineW)) else None,
+        None -> None,
+      },
+      None -> None,
+    };
+    let res = match hitHot {
+      Some(r) -> r,
+      None -> {
+        let hitWarm = match mapGet(@paraWrapWarmBuckets, wk) {
+          Some(wb) -> match mapGet(wb, s) {
+            Some(e) -> if (e.pweMono == isMono && e.pweSize == sz && e.pweMaxW == maxW) Some(e) else None,
             None -> None,
+          },
+          None -> None,
         };
-        let res = match hitHot {
-            Some(r) -> r,
-            None -> {
-                let hitWarm = match mapGet(@paraWrapWarmBuckets, wk) {
-                    Some(wb) -> match mapGet(wb, s) {
-                        Some(e) -> if (e.pweMono == isMono && e.pweSize == sz && e.pweMaxW == maxW) Some(e) else None,
-                        None -> None,
-                    },
-                    None -> None,
-                };
-                match hitWarm {
-                    Some(e) -> {
-                        putParaWrapHot(wk, s, e);
-                        (e.pweLines, e.pweMaxLineW)
-                    },
-                    None -> {
-                        let (lines, mw) = wrapTextLinesWithWidth(font, maxW, s);
-                        putParaWrapHot(wk, s, ParaWrapEntry { pweMono: isMono, pweSize: sz, pweMaxW: maxW, pweLines: lines, pweMaxLineW: mw });
-                        (lines, mw)
-                    },
-                }
-            },
-        };
-        atomicStore(paraWrapCacheLock, 0);
-        res
-    } else {
-        wrapTextLinesWithWidth(font, maxW, s)
-    }
+        match hitWarm {
+          Some(e) -> {
+            putParaWrapHot(wk, s, e);
+            (e.pweLines, e.pweMaxLineW)
+          },
+          None -> {
+            let (lines, mw) = wrapTextLinesWithWidth(font, maxW, s);
+            putParaWrapHot(wk, s, ParaWrapEntry { pweMono: isMono, pweSize: sz, pweMaxW: maxW, pweLines: lines, pweMaxLineW: mw });
+            (lines, mw)
+          },
+        }
+      },
+    };
+    atomicStore(paraWrapCacheLock, 0);
+    res
+  } else {
+    wrapTextLinesWithWidth(font, maxW, s)
+  }
 }
 
 // ============================================================================
@@ -843,57 +843,57 @@ pub verified def opImeClear(): Int = 15
 pub verified def opPushCircleClip(): Int = 16
 
 pub data DrawList {
-    MkDrawList {
-        dlWords: Cell (MutArray Int64),
-        dlWordLen: Cell Int,
-        dlStrs: Cell (MutArray String),
-        dlStrLen: Cell Int,
-        dlCmds: Cell Int,
-    },
+  MkDrawList {
+    dlWords: Cell (MutArray Int64),
+    dlWordLen: Cell Int,
+    dlStrs: Cell (MutArray String),
+    dlStrLen: Cell Int,
+    dlCmds: Cell Int,
+  },
 }
 
 pub verified def packI32Pair(lo: Int, hi: Int): Int64 = {
-    let loMask = (65535 << 16) | 65535;
-    let lo64 = lo & loMask;
-    let hi64 = hi << 32;
-    lo64 | hi64
+  let loMask = (65535 << 16) | 65535;
+  let lo64 = lo & loMask;
+  let hi64 = hi << 32;
+  lo64 | hi64
 }
 
 pub verified def unpackLo32(w: Int64): Int = i32ToInt(intToI32(w))
 pub verified def unpackHi32(w: Int64): Int = i32ToInt(intToI32(w >>> 32))
 
 pub verified def drawListWithCap(initWordCap: Int, initStrCap: Int): DrawList = {
-    let wc = maxInt(64, initWordCap);
-    let sc = maxInt(16, initStrCap);
-    MkDrawList {
-        dlWords: cell arrayNewZeroed(wc),
-        dlWordLen: cell 0,
-        dlStrs: cell arrayNew(sc, ""),
-        dlStrLen: cell 0,
-        dlCmds: cell 0,
-    }
+  let wc = maxInt(64, initWordCap);
+  let sc = maxInt(16, initStrCap);
+  MkDrawList {
+    dlWords: cell arrayNewZeroed(wc),
+    dlWordLen: cell 0,
+    dlStrs: cell arrayNew(sc, ""),
+    dlStrLen: cell 0,
+    dlCmds: cell 0,
+  }
 }
 
 pub verified def drawListNew(): DrawList = drawListWithCap(512, 64)
 
 verified def clearStrsArr(strs: MutArray String, rawLen: Int): Void = {
-    let cap = arrayLen(strs);
-    let nStr = if (rawLen < 0) 0 else if (rawLen > cap) cap else rawLen;
-    let i = cell 0;
-    while (@i < nStr)
-        invariant 0 <= @i && @i <= nStr
-    {
-        let idx = @i;
-        arraySet(strs, idx, "");
-        i <- idx + 1
-    }
+  let cap = arrayLen(strs);
+  let nStr = if (rawLen < 0) 0 else if (rawLen > cap) cap else rawLen;
+  let i = cell 0;
+  while (@i < nStr)
+    invariant 0 <= @i && @i <= nStr
+  {
+    let idx = @i;
+    arraySet(strs, idx, "");
+    i <- idx + 1
+  }
 }
 
 pub verified def dlClear(dl: DrawList): Void = {
-    clearStrsArr(@dl.dlStrs, @dl.dlStrLen);
-    dl.dlWordLen <- 0;
-    dl.dlStrLen <- 0;
-    dl.dlCmds <- 0
+  clearStrsArr(@dl.dlStrs, @dl.dlStrLen);
+  dl.dlWordLen <- 0;
+  dl.dlStrLen <- 0;
+  dl.dlCmds <- 0
 }
 
 def emptyStrArr: MutArray String = arrayNew(0, "")
@@ -901,168 +901,168 @@ def emptyStrArr: MutArray String = arrayNew(0, "")
 /// Per-host cross-frame persistent delta string table (opt-in via host capability negotiation,
 /// keeping `MkDrawList` 100% source/ABI compatible with v0.5.0 and safe against `dlRawStrs` mutation).
 pub data PersistStrTable {
-    pstMap: Map String Int,
-    pstArr: Cell (MutArray String),
-    pstLen: Cell Int,
-    pstSyncedLen: Cell Int,
-    pstNeedReset: Cell Bool,
-    pstOutWords: Cell (MutArray Int64),
+  pstMap: Map String Int,
+  pstArr: Cell (MutArray String),
+  pstLen: Cell Int,
+  pstSyncedLen: Cell Int,
+  pstNeedReset: Cell Bool,
+  pstOutWords: Cell (MutArray Int64),
 }
 
 pub verified def persistStrTableNew(): PersistStrTable = PersistStrTable {
-    pstMap: mapNew(),
-    pstArr: cell arrayNew(64, ""),
-    pstLen: cell 0,
-    pstSyncedLen: cell 0,
-    pstNeedReset: cell true,
-    pstOutWords: cell arrayNewZeroed(512),
+  pstMap: mapNew(),
+  pstArr: cell arrayNew(64, ""),
+  pstLen: cell 0,
+  pstSyncedLen: cell 0,
+  pstNeedReset: cell true,
+  pstOutWords: cell arrayNewZeroed(512),
 }
 
 pub verified def persistStrTableReset(tbl: PersistStrTable): Void = {
-    clearStrsArr(@tbl.pstArr, @tbl.pstLen);
-    mapClear(tbl.pstMap);
-    tbl.pstLen <- 0;
-    tbl.pstSyncedLen <- 0;
-    tbl.pstNeedReset <- true
+  clearStrsArr(@tbl.pstArr, @tbl.pstLen);
+  mapClear(tbl.pstMap);
+  tbl.pstLen <- 0;
+  tbl.pstSyncedLen <- 0;
+  tbl.pstNeedReset <- true
 }
 
 verified def growPersistArr(tbl: PersistStrTable, curArr: MutArray String, rawLen: Int, s: String): Int = {
-    let curCap = arrayLen(curArr);
-    let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
-    let nextCap = if (curCap <= 1073741822) maxInt(64, curCap * 2) else maxInt(curCap, 2147483647);
-    let nextArr = arrayNew(nextCap, "");
-    let i = cell 0;
-    while (@i < curLen)
-        invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
-    {
-        let idx = @i;
-        arraySet(nextArr, idx, arrayGet(curArr, idx));
-        i <- idx + 1
-    };
-    if (curLen < nextCap) arraySet(nextArr, curLen, s) else ();
-    tbl.pstArr <- nextArr;
-    tbl.pstLen <- curLen + 1;
-    mapInsert(tbl.pstMap, s, curLen);
-    curLen
+  let curCap = arrayLen(curArr);
+  let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
+  let nextCap = if (curCap <= 1073741822) maxInt(64, curCap * 2) else maxInt(curCap, 2147483647);
+  let nextArr = arrayNew(nextCap, "");
+  let i = cell 0;
+  while (@i < curLen)
+    invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
+  {
+    let idx = @i;
+    arraySet(nextArr, idx, arrayGet(curArr, idx));
+    i <- idx + 1
+  };
+  if (curLen < nextCap) arraySet(nextArr, curLen, s) else ();
+  tbl.pstArr <- nextArr;
+  tbl.pstLen <- curLen + 1;
+  mapInsert(tbl.pstMap, s, curLen);
+  curLen
 }
 
 verified def persistIntern(tbl: PersistStrTable, s: String): Int =
-    match mapGet(tbl.pstMap, s) {
-        Some(idx) -> idx,
-        None -> {
-            let curArr = @tbl.pstArr;
-            let curLen = @tbl.pstLen;
-            if (tryPutStrAt(curArr, curLen, s)) {
-                tbl.pstLen <- curLen + 1;
-                mapInsert(tbl.pstMap, s, curLen);
-                curLen
-            } else {
-                growPersistArr(tbl, curArr, curLen, s)
-            }
-        },
-    }
+  match mapGet(tbl.pstMap, s) {
+    Some(idx) -> idx,
+    None -> {
+      let curArr = @tbl.pstArr;
+      let curLen = @tbl.pstLen;
+      if (tryPutStrAt(curArr, curLen, s)) {
+        tbl.pstLen <- curLen + 1;
+        mapInsert(tbl.pstMap, s, curLen);
+        curLen
+      } else {
+        growPersistArr(tbl, curArr, curLen, s)
+      }
+    },
+  }
 
 verified def copyStrSliceArr(src: MutArray String, startIdx: Int, count: Int): MutArray String = {
-    let n = if (count < 0) 0 else count;
-    let delta = arrayNew(n, "");
-    let srcCap = arrayLen(src);
-    let i = cell 0;
-    while (@i < n)
-        invariant 0 <= @i && @i <= n && arrayLen(delta) == n
-        decreases n - @i
-    {
-        let k = @i;
-        let si = if (startIdx >= 0 && k <= 2147483647 - startIdx) startIdx + k else -1;
-        if (si >= 0 && si < srcCap) arraySet(delta, k, arrayGet(src, si)) else ();
-        i <- k + 1
-    };
-    delta
+  let n = if (count < 0) 0 else count;
+  let delta = arrayNew(n, "");
+  let srcCap = arrayLen(src);
+  let i = cell 0;
+  while (@i < n)
+    invariant 0 <= @i && @i <= n && arrayLen(delta) == n
+    decreases n - @i
+  {
+    let k = @i;
+    let si = if (startIdx >= 0 && k <= 2147483647 - startIdx) startIdx + k else -1;
+    if (si >= 0 && si < srcCap) arraySet(delta, k, arrayGet(src, si)) else ();
+    i <- k + 1
+  };
+  delta
 }
 
 verified def remapStrIdx(remap: MutArray Int, oldIdx: Int): Int =
-    if (oldIdx >= 0 && oldIdx < arrayLen(remap)) arrayGet(remap, oldIdx) else oldIdx
+  if (oldIdx >= 0 && oldIdx < arrayLen(remap)) arrayGet(remap, oldIdx) else oldIdx
 
 verified def remapDrawListStep(words: MutArray Int64, cw: Int, wc: Int, remap: MutArray Int): Int
-    requires 0 <= cw && cw < wc && wc <= arrayLen(words)
-    ensures r -> cw < r && r <= wc
+  requires 0 <= cw && cw < wc && wc <= arrayLen(words)
+  ensures r -> cw < r && r <= wc
 = {
-    let h = arrayGet(words, cw);
-    let op = unpackLo32(h);
-    let aux = unpackHi32(h);
-    let step =
-        if (op == 1) 3
-        else if (op == 2) 11
-        else if (op == 3) 10
-        else if (op == 4) 7
-        else if (op == 5) 7
-        else if (op == 6) {
-            if (aux >= 0 && aux <= 1073741820) 3 + aux * 2 else wc - cw
-        } else if (op == 7) {
-            if (aux >= 0 && aux <= 715827880) 3 + aux * 3 else wc - cw
-        } else if (op == 8) {
-            arraySet(words, cw, packI32Pair(8, remapStrIdx(remap, aux)));
-            5
-        } else if (op == 9) {
-            arraySet(words, cw, packI32Pair(9, remapStrIdx(remap, aux)));
-            7
-        } else if (op == 10) 5
-        else if (op == 11) 1
-        else if (op == 12) 6
-        else if (op == 13) 1
-        else if (op == 14) {
-            arraySet(words, cw, packI32Pair(14, remapStrIdx(remap, aux)));
-            if (cw + 1 < wc) {
-                let h1 = arrayGet(words, cw + 1);
-                let vIdx = remapStrIdx(remap, unpackLo32(h1));
-                let pIdx = remapStrIdx(remap, unpackHi32(h1));
-                arraySet(words, cw + 1, packI32Pair(vIdx, pIdx))
-            } else ();
-            10
-        } else if (op == 15) 1
-        else if (op == 16) 4
-        else wc - cw;
-    if (step > 0 && cw <= wc - step) cw + step else wc
+  let h = arrayGet(words, cw);
+  let op = unpackLo32(h);
+  let aux = unpackHi32(h);
+  let step =
+    if (op == 1) 3
+    else if (op == 2) 11
+    else if (op == 3) 10
+    else if (op == 4) 7
+    else if (op == 5) 7
+    else if (op == 6) {
+      if (aux >= 0 && aux <= 1073741820) 3 + aux * 2 else wc - cw
+    } else if (op == 7) {
+      if (aux >= 0 && aux <= 715827880) 3 + aux * 3 else wc - cw
+    } else if (op == 8) {
+      arraySet(words, cw, packI32Pair(8, remapStrIdx(remap, aux)));
+      5
+    } else if (op == 9) {
+      arraySet(words, cw, packI32Pair(9, remapStrIdx(remap, aux)));
+      7
+    } else if (op == 10) 5
+    else if (op == 11) 1
+    else if (op == 12) 6
+    else if (op == 13) 1
+    else if (op == 14) {
+      arraySet(words, cw, packI32Pair(14, remapStrIdx(remap, aux)));
+      if (cw + 1 < wc) {
+        let h1 = arrayGet(words, cw + 1);
+        let vIdx = remapStrIdx(remap, unpackLo32(h1));
+        let pIdx = remapStrIdx(remap, unpackHi32(h1));
+        arraySet(words, cw + 1, packI32Pair(vIdx, pIdx))
+      } else ();
+      10
+    } else if (op == 15) 1
+    else if (op == 16) 4
+    else wc - cw;
+  if (step > 0 && cw <= wc - step) cw + step else wc
 }
 
 verified def remapDrawListWords(words: MutArray Int64, rawWordCount: Int, remap: MutArray Int): Void = {
-    let wCap = arrayLen(words);
-    let wc = if (rawWordCount < 0) 0 else if (rawWordCount > wCap) wCap else rawWordCount;
-    let w = cell 0;
-    while (@w < wc)
-        invariant 0 <= @w && @w <= wc && wc <= arrayLen(words)
-        decreases wc - @w
-    {
-        w <- remapDrawListStep(words, @w, wc, remap)
-    }
+  let wCap = arrayLen(words);
+  let wc = if (rawWordCount < 0) 0 else if (rawWordCount > wCap) wCap else rawWordCount;
+  let w = cell 0;
+  while (@w < wc)
+    invariant 0 <= @w && @w <= wc && wc <= arrayLen(words)
+    decreases wc - @w
+  {
+    w <- remapDrawListStep(words, @w, wc, remap)
+  }
 }
 
 verified def ensurePersistOutWords(tbl: PersistStrTable, need: Int): MutArray Int64 = {
-    let cur = @tbl.pstOutWords;
-    let cap = arrayLen(cur);
-    if (need <= cap) cur
-    else {
-        let nextCap = if (need <= 1073741823) maxInt(512, need * 2) else need;
-        let arr: MutArray Int64 = arrayNewZeroed(nextCap);
-        tbl.pstOutWords <- arr;
-        arr
-    }
+  let cur = @tbl.pstOutWords;
+  let cap = arrayLen(cur);
+  if (need <= cap) cur
+  else {
+    let nextCap = if (need <= 1073741823) maxInt(512, need * 2) else need;
+    let arr: MutArray Int64 = arrayNewZeroed(nextCap);
+    tbl.pstOutWords <- arr;
+    arr
+  }
 }
 
 verified def copyAndRemapWords(src: MutArray Int64, dst: MutArray Int64, rawWordCount: Int, remap: MutArray Int): Void = {
-    let sCap = arrayLen(src);
-    let dCap = arrayLen(dst);
-    let lim = if (sCap < dCap) sCap else dCap;
-    let wc = if (rawWordCount < 0) 0 else if (rawWordCount > lim) lim else rawWordCount;
-    let ci = cell 0;
-    while (@ci < wc)
-        invariant 0 <= @ci && @ci <= wc && wc <= sCap && wc <= dCap
-        decreases wc - @ci
-    {
-        let k = @ci;
-        arraySet(dst, k, arrayGet(src, k));
-        ci <- k + 1
-    };
-    remapDrawListWords(dst, wc, remap)
+  let sCap = arrayLen(src);
+  let dCap = arrayLen(dst);
+  let lim = if (sCap < dCap) sCap else dCap;
+  let wc = if (rawWordCount < 0) 0 else if (rawWordCount > lim) lim else rawWordCount;
+  let ci = cell 0;
+  while (@ci < wc)
+    invariant 0 <= @ci && @ci <= wc && wc <= sCap && wc <= dCap
+    decreases wc - @ci
+  {
+    let k = @ci;
+    arraySet(dst, k, arrayGet(src, k));
+    ci <- k + 1
+  };
+  remapDrawListWords(dst, wc, remap)
 }
 
 /// Remap `words`' string indices into `tbl`'s reusable output buffer (leaving caller's `words` intact)
@@ -1071,99 +1071,99 @@ verified def copyAndRemapWords(src: MutArray Int64, dst: MutArray Int64, rawWord
 /// If a single frame would overflow the 32-bit negative encoding range, falls back cleanly to legacy
 /// full-table delivery `(words, strs, strCount)` and resets `tbl`.
 pub verified def persistStrTableApply(
-    tbl: PersistStrTable,
-    words: MutArray Int64,
-    wordCount: Int,
-    strs: MutArray String,
-    strCount: Int
+  tbl: PersistStrTable,
+  words: MutArray Int64,
+  wordCount: Int,
+  strs: MutArray String,
+  strCount: Int
 ): (MutArray Int64, MutArray String, Int) = {
-    let sCap = arrayLen(strs);
-    let nStr = if (strCount < 0) 0 else if (strCount > sCap) sCap else strCount;
-    let wCap = arrayLen(words);
-    let wc = if (wordCount < 0) 0 else if (wordCount > wCap) wCap else wordCount;
-    // If single frame alone exceeds safe 32-bit negative delta encoding, fall back cleanly to legacy full table
-    if (nStr > 536870900) {
-        persistStrTableReset(tbl);
-        (words, strs, nStr)
+  let sCap = arrayLen(strs);
+  let nStr = if (strCount < 0) 0 else if (strCount > sCap) sCap else strCount;
+  let wCap = arrayLen(words);
+  let wc = if (wordCount < 0) 0 else if (wordCount > wCap) wCap else wordCount;
+  // If single frame alone exceeds safe 32-bit negative delta encoding, fall back cleanly to legacy full table
+  if (nStr > 536870900) {
+    persistStrTableReset(tbl);
+    (words, strs, nStr)
+  } else {
+    if (@tbl.pstLen >= 4096 || (@tbl.pstLen > 536870900 - nStr)) {
+      persistStrTableReset(tbl)
+    } else ();
+    let remap = arrayNew(nStr, 0);
+    let i = cell 0;
+    while (@i < nStr)
+      invariant 0 <= @i && @i <= nStr && arrayLen(remap) == nStr
+      decreases nStr - @i
+    {
+      let k = @i;
+      let s = arrayGet(strs, k);
+      arraySet(remap, k, persistIntern(tbl, s));
+      i <- k + 1
+    };
+    let curLen = @tbl.pstLen;
+    let synced0 = @tbl.pstSyncedLen;
+    let reset = @tbl.pstNeedReset;
+    let startIdx = if (reset) 0 else if (synced0 < 0) 0 else if (synced0 > curLen) curLen else synced0;
+    let deltaCount = if (curLen > startIdx) curLen - startIdx else 0;
+    if (deltaCount > 536870900) {
+      persistStrTableReset(tbl);
+      (words, strs, nStr)
     } else {
-        if (@tbl.pstLen >= 4096 || (@tbl.pstLen > 536870900 - nStr)) {
-            persistStrTableReset(tbl)
-        } else ();
-        let remap = arrayNew(nStr, 0);
-        let i = cell 0;
-        while (@i < nStr)
-            invariant 0 <= @i && @i <= nStr && arrayLen(remap) == nStr
-            decreases nStr - @i
-        {
-            let k = @i;
-            let s = arrayGet(strs, k);
-            arraySet(remap, k, persistIntern(tbl, s));
-            i <- k + 1
-        };
-        let curLen = @tbl.pstLen;
-        let synced0 = @tbl.pstSyncedLen;
-        let reset = @tbl.pstNeedReset;
-        let startIdx = if (reset) 0 else if (synced0 < 0) 0 else if (synced0 > curLen) curLen else synced0;
-        let deltaCount = if (curLen > startIdx) curLen - startIdx else 0;
-        if (deltaCount > 536870900) {
-            persistStrTableReset(tbl);
-            (words, strs, nStr)
-        } else {
-            let outWords = ensurePersistOutWords(tbl, wc);
-            copyAndRemapWords(words, outWords, wc, remap);
-            let resetBit = if (reset) 1 else 0;
-            tbl.pstSyncedLen <- curLen;
-            tbl.pstNeedReset <- false;
-            let encoded = -(deltaCount * 2 + resetBit + 1);
-            if (deltaCount == 0) (outWords, emptyStrArr, encoded)
-            else (outWords, copyStrSliceArr(@tbl.pstArr, startIdx, deltaCount), encoded)
-        }
+      let outWords = ensurePersistOutWords(tbl, wc);
+      copyAndRemapWords(words, outWords, wc, remap);
+      let resetBit = if (reset) 1 else 0;
+      tbl.pstSyncedLen <- curLen;
+      tbl.pstNeedReset <- false;
+      let encoded = -(deltaCount * 2 + resetBit + 1);
+      if (deltaCount == 0) (outWords, emptyStrArr, encoded)
+      else (outWords, copyStrSliceArr(@tbl.pstArr, startIdx, deltaCount), encoded)
     }
+  }
 }
 
 verified def shrinkWordsArr(curArr: MutArray Int64, rawUsed: Int): MutArray Int64 = {
-    let cap = arrayLen(curArr);
-    let used = if (rawUsed < 0) 0 else if (rawUsed > cap) cap else rawUsed;
-    let want = if (used <= 536870911) maxInt(512, used * 2) else cap;
-    let target = cell 512;
-    while (@target < want && @target < 1073741823)
-        invariant @target >= 512
+  let cap = arrayLen(curArr);
+  let used = if (rawUsed < 0) 0 else if (rawUsed > cap) cap else rawUsed;
+  let want = if (used <= 536870911) maxInt(512, used * 2) else cap;
+  let target = cell 512;
+  while (@target < want && @target < 1073741823)
+    invariant @target >= 512
+  {
+    target <- @target * 2
+  };
+  let nextCap = maxInt(used, @target);
+  if (nextCap >= cap) curArr
+  else {
+    let nextArr: MutArray Int64 = arrayNewZeroed(nextCap);
+    let i = cell 0;
+    while (@i < used)
+      invariant 0 <= @i && @i <= used && used <= nextCap && used <= cap && arrayLen(nextArr) == nextCap
+      decreases used - @i
     {
-        target <- @target * 2
+      let idx = @i;
+      arraySet(nextArr, idx, arrayGet(curArr, idx));
+      i <- idx + 1
     };
-    let nextCap = maxInt(used, @target);
-    if (nextCap >= cap) curArr
-    else {
-        let nextArr: MutArray Int64 = arrayNewZeroed(nextCap);
-        let i = cell 0;
-        while (@i < used)
-            invariant 0 <= @i && @i <= used && used <= nextCap && used <= cap && arrayLen(nextArr) == nextCap
-            decreases used - @i
-        {
-            let idx = @i;
-            arraySet(nextArr, idx, arrayGet(curArr, idx));
-            i <- idx + 1
-        };
-        nextArr
-    }
+    nextArr
+  }
 }
 
 /// Shrink an oversized `dlWords` buffer after sustained low usage so WasmGC array copies stay proportional.
 pub verified def dlMaybeShrinkWords(dl: DrawList, lowWaterStreak: Cell Int): Void = {
-    let used = @dl.dlWordLen;
-    let curArr = @dl.dlWords;
-    let cap = arrayLen(curArr);
-    if (cap >= 4096 && used >= 0 && used * 4 < cap) {
-        let streak = @lowWaterStreak + 1;
-        if (streak >= 45) {
-            dl.dlWords <- shrinkWordsArr(curArr, used);
-            lowWaterStreak <- 0
-        } else {
-            lowWaterStreak <- streak
-        }
+  let used = @dl.dlWordLen;
+  let curArr = @dl.dlWords;
+  let cap = arrayLen(curArr);
+  if (cap >= 4096 && used >= 0 && used * 4 < cap) {
+    let streak = @lowWaterStreak + 1;
+    if (streak >= 45) {
+      dl.dlWords <- shrinkWordsArr(curArr, used);
+      lowWaterStreak <- 0
     } else {
-        lowWaterStreak <- 0
+      lowWaterStreak <- streak
     }
+  } else {
+    lowWaterStreak <- 0
+  }
 }
 
 pub verified def dlWordCount(dl: DrawList): Int = @dl.dlWordLen
@@ -1173,658 +1173,658 @@ pub verified def dlRawWords(dl: DrawList): MutArray Int64 = @dl.dlWords
 pub verified def dlRawStrs(dl: DrawList): MutArray String = @dl.dlStrs
 
 verified def arrGetI64(arr: MutArray Int64, idx: Int): Int64 =
-    if (idx >= 0 && idx < arrayLen(arr)) arrayGet(arr, idx) else 0
+  if (idx >= 0 && idx < arrayLen(arr)) arrayGet(arr, idx) else 0
 
 verified def arrGetStr(arr: MutArray String, idx: Int): String =
-    if (idx >= 0 && idx < arrayLen(arr)) arrayGet(arr, idx) else ""
+  if (idx >= 0 && idx < arrayLen(arr)) arrayGet(arr, idx) else ""
 
 pub verified def dlWordAt(dl: DrawList, idx: Int): Int64
-    requires idx >= 0
+  requires idx >= 0
 = arrGetI64(@dl.dlWords, idx)
 
 pub verified def dlFloatAt(dl: DrawList, idx: Int): Float
-    requires idx >= 0
+  requires idx >= 0
 = bits64ToFloat(arrGetI64(@dl.dlWords, idx))
 
 pub verified def dlStrAt(dl: DrawList, idx: Int): String
-    requires idx >= 0
+  requires idx >= 0
 = arrGetStr(@dl.dlStrs, idx)
 
 verified def growWordsSlow(dl: DrawList, curArr: MutArray Int64, rawLen: Int, rawExtra: Int): MutArray Int64 = {
-    let curCap = arrayLen(curArr);
-    let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
-    let extra = if (rawExtra < 0) 0 else rawExtra;
-    let need = if (extra <= 2147483647 - curLen) curLen + extra else 2147483647;
-    let doubled = if (curCap <= 1073741823) maxInt(64, curCap * 2) else 2147483647;
-    let nc = cell doubled;
-    while (@nc < need)
-        invariant @nc >= 64
-    {
-        let curNc = @nc;
-        let nextNc = if (curNc <= 1073741823) curNc * 2 else 2147483647;
-        nc <- nextNc
-    };
-    let nextCap = maxInt(@nc, curLen);
-    let nextArr: MutArray Int64 = arrayNewZeroed(nextCap);
-    let i = cell 0;
-    while (@i < curLen)
-        invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
-    {
-        let idx = @i;
-        arraySet(nextArr, idx, arrayGet(curArr, idx));
-        i <- idx + 1
-    };
-    dl.dlWords <- nextArr;
-    nextArr
+  let curCap = arrayLen(curArr);
+  let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
+  let extra = if (rawExtra < 0) 0 else rawExtra;
+  let need = if (extra <= 2147483647 - curLen) curLen + extra else 2147483647;
+  let doubled = if (curCap <= 1073741823) maxInt(64, curCap * 2) else 2147483647;
+  let nc = cell doubled;
+  while (@nc < need)
+    invariant @nc >= 64
+  {
+    let curNc = @nc;
+    let nextNc = if (curNc <= 1073741823) curNc * 2 else 2147483647;
+    nc <- nextNc
+  };
+  let nextCap = maxInt(@nc, curLen);
+  let nextArr: MutArray Int64 = arrayNewZeroed(nextCap);
+  let i = cell 0;
+  while (@i < curLen)
+    invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
+  {
+    let idx = @i;
+    arraySet(nextArr, idx, arrayGet(curArr, idx));
+    i <- idx + 1
+  };
+  dl.dlWords <- nextArr;
+  nextArr
 }
 
 verified def ensureWords(dl: DrawList, extra: Int): MutArray Int64 = {
-    let curArr = @dl.dlWords;
-    let curLen = @dl.dlWordLen;
-    let curCap = arrayLen(curArr);
-    if (extra >= 0 && curLen >= 0 && curLen <= curCap && extra <= curCap - curLen) curArr
-    else growWordsSlow(dl, curArr, curLen, extra)
+  let curArr = @dl.dlWords;
+  let curLen = @dl.dlWordLen;
+  let curCap = arrayLen(curArr);
+  if (extra >= 0 && curLen >= 0 && curLen <= curCap && extra <= curCap - curLen) curArr
+  else growWordsSlow(dl, curArr, curLen, extra)
 }
 
 verified def findStrInArr(arr: MutArray String, rawLen: Int, s: String): Int = {
-    let cap = arrayLen(arr);
-    let n = if (rawLen < 0) 0 else if (rawLen > cap) cap else rawLen;
-    let sLen = strLen(s);
-    let i = cell 0;
-    let found = cell -1;
-    while (@i < n && @found < 0)
-        invariant 0 <= @i && @i <= n
-        decreases n - @i
-    {
-        let idx = @i;
-        let cand = arrayGet(arr, idx);
-        if (strLen(cand) == sLen && cand == s) found <- idx else ();
-        i <- idx + 1
-    };
-    @found
+  let cap = arrayLen(arr);
+  let n = if (rawLen < 0) 0 else if (rawLen > cap) cap else rawLen;
+  let sLen = strLen(s);
+  let i = cell 0;
+  let found = cell -1;
+  while (@i < n && @found < 0)
+    invariant 0 <= @i && @i <= n
+    decreases n - @i
+  {
+    let idx = @i;
+    let cand = arrayGet(arr, idx);
+    if (strLen(cand) == sLen && cand == s) found <- idx else ();
+    i <- idx + 1
+  };
+  @found
 }
 
 verified def internStrSlow(dl: DrawList, curArr: MutArray String, rawLen: Int, s: String): Int = {
-    let curCap = arrayLen(curArr);
-    let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
-    let nextCap = if (curCap <= 1073741822) maxInt(16, curCap * 2) else maxInt(curCap, 2147483647);
-    let nextArr = arrayNew(nextCap, "");
-    let i = cell 0;
-    while (@i < curLen)
-        invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
-    {
-        let idx = @i;
-        arraySet(nextArr, idx, arrayGet(curArr, idx));
-        i <- idx + 1
-    };
-    if (curLen < nextCap) arraySet(nextArr, curLen, s) else ();
-    dl.dlStrs <- nextArr;
-    dl.dlStrLen <- curLen + 1;
-    curLen
+  let curCap = arrayLen(curArr);
+  let curLen = if (rawLen < 0) 0 else if (rawLen > curCap) curCap else rawLen;
+  let nextCap = if (curCap <= 1073741822) maxInt(16, curCap * 2) else maxInt(curCap, 2147483647);
+  let nextArr = arrayNew(nextCap, "");
+  let i = cell 0;
+  while (@i < curLen)
+    invariant 0 <= @i && @i <= curLen && curLen <= nextCap && arrayLen(nextArr) == nextCap
+  {
+    let idx = @i;
+    arraySet(nextArr, idx, arrayGet(curArr, idx));
+    i <- idx + 1
+  };
+  if (curLen < nextCap) arraySet(nextArr, curLen, s) else ();
+  dl.dlStrs <- nextArr;
+  dl.dlStrLen <- curLen + 1;
+  curLen
 }
 
 verified def tryPutStrAt(arr: MutArray String, idx: Int, s: String): Bool =
-    if (idx >= 0 && idx < arrayLen(arr)) {
-        arraySet(arr, idx, s);
-        true
-    } else false
+  if (idx >= 0 && idx < arrayLen(arr)) {
+    arraySet(arr, idx, s);
+    true
+  } else false
 
 pub verified def dlInternStr(dl: DrawList, s: String): Int = {
-    let curArr = @dl.dlStrs;
-    let curLen = @dl.dlStrLen;
-    let existing = findStrInArr(curArr, curLen, s);
-    if (existing >= 0) existing
-    else if (tryPutStrAt(curArr, curLen, s)) {
-        dl.dlStrLen <- curLen + 1;
-        curLen
-    } else {
-        internStrSlow(dl, curArr, curLen, s)
-    }
+  let curArr = @dl.dlStrs;
+  let curLen = @dl.dlStrLen;
+  let existing = findStrInArr(curArr, curLen, s);
+  if (existing >= 0) existing
+  else if (tryPutStrAt(curArr, curLen, s)) {
+    dl.dlStrLen <- curLen + 1;
+    curLen
+  } else {
+    internStrSlow(dl, curArr, curLen, s)
+  }
 }
 
 verified def bumpCmd(dl: DrawList): Void =
-    dl.dlCmds <- @dl.dlCmds + 1
+  dl.dlCmds <- @dl.dlCmds + 1
 
 // ============================================================================
 // High-Level 2D Drawing Primitives
 // ============================================================================
 
 verified def writeClearBgWords(arr: MutArray Int64, base: Int, topCol: Color, midCol: Color, botCol: Color): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 3) {
-        arraySet(arr, base, packI32Pair(1, 0));
-        arraySet(arr, base + 1, packI32Pair(topCol, midCol));
-        arraySet(arr, base + 2, packI32Pair(botCol, 0));
-        true
-    } else false
+  if (base >= 0 && base <= arrayLen(arr) - 3) {
+    arraySet(arr, base, packI32Pair(1, 0));
+    arraySet(arr, base + 1, packI32Pair(topCol, midCol));
+    arraySet(arr, base + 2, packI32Pair(botCol, 0));
+    true
+  } else false
 
 pub verified def drawClearBg(dl: DrawList, topCol: Color, midCol: Color, botCol: Color): Void = {
-    let arr = ensureWords(dl, 3);
-    let base = @dl.dlWordLen;
-    if (writeClearBgWords(arr, base, topCol, midCol, botCol)) {
-        dl.dlWordLen <- base + 3;
-        bumpCmd(dl)
-    } else ()
+  let arr = ensureWords(dl, 3);
+  let base = @dl.dlWordLen;
+  if (writeClearBgWords(arr, base, topCol, midCol, botCol)) {
+    dl.dlWordLen <- base + 3;
+    bumpCmd(dl)
+  } else ()
 }
 
 verified def writeCardWords(
-    arr: MutArray Int64,
-    base: Int,
-    r: Rect,
-    radius: Float,
-    fillTop: Color,
-    fillBot: Color,
-    borderCol: Color,
-    borderW: Float,
-    shadowCol: Color,
-    shadowY: Float,
-    shadowBlur: Float
+  arr: MutArray Int64,
+  base: Int,
+  r: Rect,
+  radius: Float,
+  fillTop: Color,
+  fillBot: Color,
+  borderCol: Color,
+  borderW: Float,
+  shadowCol: Color,
+  shadowY: Float,
+  shadowBlur: Float
 ): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 11) {
-        arraySet(arr, base, packI32Pair(2, 0));
-        arraySet(arr, base + 1, floatToBits64(r.rx));
-        arraySet(arr, base + 2, floatToBits64(r.ry));
-        arraySet(arr, base + 3, floatToBits64(r.rw));
-        arraySet(arr, base + 4, floatToBits64(r.rh));
-        arraySet(arr, base + 5, floatToBits64(radius));
-        arraySet(arr, base + 6, packI32Pair(fillTop, fillBot));
-        arraySet(arr, base + 7, packI32Pair(borderCol, shadowCol));
-        arraySet(arr, base + 8, floatToBits64(borderW));
-        arraySet(arr, base + 9, floatToBits64(shadowY));
-        arraySet(arr, base + 10, floatToBits64(shadowBlur));
-        true
-    } else false
+  if (base >= 0 && base <= arrayLen(arr) - 11) {
+    arraySet(arr, base, packI32Pair(2, 0));
+    arraySet(arr, base + 1, floatToBits64(r.rx));
+    arraySet(arr, base + 2, floatToBits64(r.ry));
+    arraySet(arr, base + 3, floatToBits64(r.rw));
+    arraySet(arr, base + 4, floatToBits64(r.rh));
+    arraySet(arr, base + 5, floatToBits64(radius));
+    arraySet(arr, base + 6, packI32Pair(fillTop, fillBot));
+    arraySet(arr, base + 7, packI32Pair(borderCol, shadowCol));
+    arraySet(arr, base + 8, floatToBits64(borderW));
+    arraySet(arr, base + 9, floatToBits64(shadowY));
+    arraySet(arr, base + 10, floatToBits64(shadowBlur));
+    true
+  } else false
 
 pub verified def drawCard(
-    dl: DrawList,
-    r: Rect,
-    radius: Float,
-    fillTop: Color,
-    fillBot: Color,
-    borderCol: Color,
-    borderW: Float,
-    shadowCol: Color,
-    shadowY: Float,
-    shadowBlur: Float
+  dl: DrawList,
+  r: Rect,
+  radius: Float,
+  fillTop: Color,
+  fillBot: Color,
+  borderCol: Color,
+  borderW: Float,
+  shadowCol: Color,
+  shadowY: Float,
+  shadowBlur: Float
 ): Void = {
-    let arr = ensureWords(dl, 11);
-    let base = @dl.dlWordLen;
-    if (writeCardWords(arr, base, r, radius, fillTop, fillBot, borderCol, borderW, shadowCol, shadowY, shadowBlur)) {
-        dl.dlWordLen <- base + 11;
-        bumpCmd(dl)
-    } else ()
+  let arr = ensureWords(dl, 11);
+  let base = @dl.dlWordLen;
+  if (writeCardWords(arr, base, r, radius, fillTop, fillBot, borderCol, borderW, shadowCol, shadowY, shadowBlur)) {
+    dl.dlWordLen <- base + 11;
+    bumpCmd(dl)
+  } else ()
 }
 
 pub verified def drawRect(dl: DrawList, r: Rect, radius: Float, fillCol: Color, borderCol: Color, borderW: Float): Void =
-    drawCard(dl, r, radius, fillCol, fillCol, borderCol, borderW, 0, 0.0, 0.0)
+  drawCard(dl, r, radius, fillCol, fillCol, borderCol, borderW, 0, 0.0, 0.0)
 
 pub verified def drawFillRect(dl: DrawList, r: Rect, radius: Float, fillCol: Color): Void =
-    drawCard(dl, r, radius, fillCol, fillCol, 0, 0.0, 0, 0.0, 0.0)
+  drawCard(dl, r, radius, fillCol, fillCol, 0, 0.0, 0, 0.0, 0.0)
 
 verified def writeProgressBarWords(
-    arr: MutArray Int64,
-    base: Int,
-    r: Rect,
-    radius: Float,
-    ratio: Float,
-    trailRatio: Float,
-    fillStart: Color,
-    fillEnd: Color,
-    trailCol: Color,
-    trackCol: Color
+  arr: MutArray Int64,
+  base: Int,
+  r: Rect,
+  radius: Float,
+  ratio: Float,
+  trailRatio: Float,
+  fillStart: Color,
+  fillEnd: Color,
+  trailCol: Color,
+  trackCol: Color
 ): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 10) {
-        arraySet(arr, base, packI32Pair(3, 0));
-        arraySet(arr, base + 1, floatToBits64(r.rx));
-        arraySet(arr, base + 2, floatToBits64(r.ry));
-        arraySet(arr, base + 3, floatToBits64(r.rw));
-        arraySet(arr, base + 4, floatToBits64(r.rh));
-        arraySet(arr, base + 5, floatToBits64(radius));
-        arraySet(arr, base + 6, floatToBits64(clamp01(ratio)));
-        arraySet(arr, base + 7, floatToBits64(clamp01(trailRatio)));
-        arraySet(arr, base + 8, packI32Pair(fillStart, fillEnd));
-        arraySet(arr, base + 9, packI32Pair(trailCol, trackCol));
-        true
-    } else false
+  if (base >= 0 && base <= arrayLen(arr) - 10) {
+    arraySet(arr, base, packI32Pair(3, 0));
+    arraySet(arr, base + 1, floatToBits64(r.rx));
+    arraySet(arr, base + 2, floatToBits64(r.ry));
+    arraySet(arr, base + 3, floatToBits64(r.rw));
+    arraySet(arr, base + 4, floatToBits64(r.rh));
+    arraySet(arr, base + 5, floatToBits64(radius));
+    arraySet(arr, base + 6, floatToBits64(clamp01(ratio)));
+    arraySet(arr, base + 7, floatToBits64(clamp01(trailRatio)));
+    arraySet(arr, base + 8, packI32Pair(fillStart, fillEnd));
+    arraySet(arr, base + 9, packI32Pair(trailCol, trackCol));
+    true
+  } else false
 
 pub verified def drawProgressBar(
-    dl: DrawList,
-    r: Rect,
-    radius: Float,
-    ratio: Float,
-    trailRatio: Float,
-    fillStart: Color,
-    fillEnd: Color,
-    trailCol: Color,
-    trackCol: Color
+  dl: DrawList,
+  r: Rect,
+  radius: Float,
+  ratio: Float,
+  trailRatio: Float,
+  fillStart: Color,
+  fillEnd: Color,
+  trailCol: Color,
+  trackCol: Color
 ): Void = {
-    let arr = ensureWords(dl, 10);
-    let base = @dl.dlWordLen;
-    if (writeProgressBarWords(arr, base, r, radius, ratio, trailRatio, fillStart, fillEnd, trailCol, trackCol)) {
-        dl.dlWordLen <- base + 10;
-        bumpCmd(dl)
-    } else ()
+  let arr = ensureWords(dl, 10);
+  let base = @dl.dlWordLen;
+  if (writeProgressBarWords(arr, base, r, radius, ratio, trailRatio, fillStart, fillEnd, trailCol, trackCol)) {
+    dl.dlWordLen <- base + 10;
+    bumpCmd(dl)
+  } else ()
 }
 
 verified def writeEllipseWords(
-    arr: MutArray Int64,
-    base: Int,
-    cx: Float,
-    cy: Float,
-    rx: Float,
-    ry: Float,
-    fillCol: Color,
-    strokeCol: Color,
-    strokeW: Float
+  arr: MutArray Int64,
+  base: Int,
+  cx: Float,
+  cy: Float,
+  rx: Float,
+  ry: Float,
+  fillCol: Color,
+  strokeCol: Color,
+  strokeW: Float
 ): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 7) {
-        arraySet(arr, base, packI32Pair(4, 0));
-        arraySet(arr, base + 1, floatToBits64(cx));
-        arraySet(arr, base + 2, floatToBits64(cy));
-        arraySet(arr, base + 3, floatToBits64(rx));
-        arraySet(arr, base + 4, floatToBits64(ry));
-        arraySet(arr, base + 5, packI32Pair(fillCol, strokeCol));
-        arraySet(arr, base + 6, floatToBits64(strokeW));
-        true
-    } else false
+  if (base >= 0 && base <= arrayLen(arr) - 7) {
+    arraySet(arr, base, packI32Pair(4, 0));
+    arraySet(arr, base + 1, floatToBits64(cx));
+    arraySet(arr, base + 2, floatToBits64(cy));
+    arraySet(arr, base + 3, floatToBits64(rx));
+    arraySet(arr, base + 4, floatToBits64(ry));
+    arraySet(arr, base + 5, packI32Pair(fillCol, strokeCol));
+    arraySet(arr, base + 6, floatToBits64(strokeW));
+    true
+  } else false
 
 pub verified def drawEllipse(dl: DrawList, cx: Float, cy: Float, rx: Float, ry: Float, fillCol: Color, strokeCol: Color, strokeW: Float): Void =
-    if (rx > 0.0 && ry > 0.0) {
-        let arr = ensureWords(dl, 7);
-        let base = @dl.dlWordLen;
-        if (writeEllipseWords(arr, base, cx, cy, rx, ry, fillCol, strokeCol, strokeW)) {
-            dl.dlWordLen <- base + 7;
-            bumpCmd(dl)
-        } else ()
-    } else ()
-
-pub verified def drawCircle(dl: DrawList, cx: Float, cy: Float, r: Float, fillCol: Color, strokeCol: Color, strokeW: Float): Void =
-    drawEllipse(dl, cx, cy, r, r, fillCol, strokeCol, strokeW)
-
-verified def writeLineWords(
-    arr: MutArray Int64,
-    base: Int,
-    x1: Float,
-    y1: Float,
-    x2: Float,
-    y2: Float,
-    lineW: Float,
-    col: Color,
-    dashed: Bool
-): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 7) {
-        arraySet(arr, base, packI32Pair(5, if (dashed) 1 else 0));
-        arraySet(arr, base + 1, floatToBits64(x1));
-        arraySet(arr, base + 2, floatToBits64(y1));
-        arraySet(arr, base + 3, floatToBits64(x2));
-        arraySet(arr, base + 4, floatToBits64(y2));
-        arraySet(arr, base + 5, floatToBits64(lineW));
-        arraySet(arr, base + 6, packI32Pair(col, 0));
-        true
-    } else false
-
-pub verified def drawLine(dl: DrawList, x1: Float, y1: Float, x2: Float, y2: Float, lineW: Float, col: Color, dashed: Bool): Void = {
+  if (rx > 0.0 && ry > 0.0) {
     let arr = ensureWords(dl, 7);
     let base = @dl.dlWordLen;
-    if (writeLineWords(arr, base, x1, y1, x2, y2, lineW, col, dashed)) {
-        dl.dlWordLen <- base + 7;
-        bumpCmd(dl)
+    if (writeEllipseWords(arr, base, cx, cy, rx, ry, fillCol, strokeCol, strokeW)) {
+      dl.dlWordLen <- base + 7;
+      bumpCmd(dl)
     } else ()
+  } else ()
+
+pub verified def drawCircle(dl: DrawList, cx: Float, cy: Float, r: Float, fillCol: Color, strokeCol: Color, strokeW: Float): Void =
+  drawEllipse(dl, cx, cy, r, r, fillCol, strokeCol, strokeW)
+
+verified def writeLineWords(
+  arr: MutArray Int64,
+  base: Int,
+  x1: Float,
+  y1: Float,
+  x2: Float,
+  y2: Float,
+  lineW: Float,
+  col: Color,
+  dashed: Bool
+): Bool =
+  if (base >= 0 && base <= arrayLen(arr) - 7) {
+    arraySet(arr, base, packI32Pair(5, if (dashed) 1 else 0));
+    arraySet(arr, base + 1, floatToBits64(x1));
+    arraySet(arr, base + 2, floatToBits64(y1));
+    arraySet(arr, base + 3, floatToBits64(x2));
+    arraySet(arr, base + 4, floatToBits64(y2));
+    arraySet(arr, base + 5, floatToBits64(lineW));
+    arraySet(arr, base + 6, packI32Pair(col, 0));
+    true
+  } else false
+
+pub verified def drawLine(dl: DrawList, x1: Float, y1: Float, x2: Float, y2: Float, lineW: Float, col: Color, dashed: Bool): Void = {
+  let arr = ensureWords(dl, 7);
+  let base = @dl.dlWordLen;
+  if (writeLineWords(arr, base, x1, y1, x2, y2, lineW, col, dashed)) {
+    dl.dlWordLen <- base + 7;
+    bumpCmd(dl)
+  } else ()
 }
 
 verified def writePolygonWords(
-    arr: MutArray Int64,
-    base: Int,
-    n: Int,
-    pts: List Vec2,
-    fillCol: Color,
-    strokeCol: Color,
-    strokeW: Float
+  arr: MutArray Int64,
+  base: Int,
+  n: Int,
+  pts: List Vec2,
+  fillCol: Color,
+  strokeCol: Color,
+  strokeW: Float
 ): Bool =
-    if (n >= 2 && n <= 536870911 && base >= 0 && 3 + n * 2 <= arrayLen(arr) - base) {
-        let cap = arrayLen(arr);
-        arraySet(arr, base, packI32Pair(6, n));
-        arraySet(arr, base + 1, packI32Pair(fillCol, strokeCol));
-        arraySet(arr, base + 2, floatToBits64(strokeW));
-        let pos = cell (base + 3);
-        let cur = cell pts;
-        while (match @cur { Nil -> false, _ -> true })
-            invariant @pos >= 0 && @pos <= cap
-        {
-            let k = @pos;
-            let nextCur = match @cur {
-                Cons(p, rest) -> {
-                    if (k <= cap - 2) {
-                        arraySet(arr, k, floatToBits64(p.vx));
-                        arraySet(arr, k + 1, floatToBits64(p.vy))
-                    } else ();
-                    rest
-                },
-                Nil -> Nil,
-            };
-            let nextK = if (k <= cap - 2) k + 2 else k;
-            pos <- nextK;
-            cur <- nextCur
-        };
-        true
-    } else false
+  if (n >= 2 && n <= 536870911 && base >= 0 && 3 + n * 2 <= arrayLen(arr) - base) {
+    let cap = arrayLen(arr);
+    arraySet(arr, base, packI32Pair(6, n));
+    arraySet(arr, base + 1, packI32Pair(fillCol, strokeCol));
+    arraySet(arr, base + 2, floatToBits64(strokeW));
+    let pos = cell (base + 3);
+    let cur = cell pts;
+    while (match @cur { Nil -> false, _ -> true })
+      invariant @pos >= 0 && @pos <= cap
+    {
+      let k = @pos;
+      let nextCur = match @cur {
+        Cons(p, rest) -> {
+          if (k <= cap - 2) {
+            arraySet(arr, k, floatToBits64(p.vx));
+            arraySet(arr, k + 1, floatToBits64(p.vy))
+          } else ();
+          rest
+        },
+        Nil -> Nil,
+      };
+      let nextK = if (k <= cap - 2) k + 2 else k;
+      pos <- nextK;
+      cur <- nextCur
+    };
+    true
+  } else false
 
 pub verified def drawPolygon(dl: DrawList, pts: List Vec2, fillCol: Color, strokeCol: Color, strokeW: Float): Void = {
-    let n = len(pts);
-    if (n >= 2 && n <= 536870911) {
-        let totalWords = 3 + n * 2;
-        let arr = ensureWords(dl, totalWords);
-        let base = @dl.dlWordLen;
-        if (writePolygonWords(arr, base, n, pts, fillCol, strokeCol, strokeW)) {
-            dl.dlWordLen <- base + totalWords;
-            bumpCmd(dl)
-        } else ()
+  let n = len(pts);
+  if (n >= 2 && n <= 536870911) {
+    let totalWords = 3 + n * 2;
+    let arr = ensureWords(dl, totalWords);
+    let base = @dl.dlWordLen;
+    if (writePolygonWords(arr, base, n, pts, fillCol, strokeCol, strokeW)) {
+      dl.dlWordLen <- base + totalWords;
+      bumpCmd(dl)
     } else ()
+  } else ()
 }
 
 verified def writePolygonXYWords(
-    arr: MutArray Int64,
-    base: Int,
-    n: Int,
-    xs: MutArray Float,
-    ys: MutArray Float,
-    fillCol: Color,
-    strokeCol: Color,
-    strokeW: Float
+  arr: MutArray Int64,
+  base: Int,
+  n: Int,
+  xs: MutArray Float,
+  ys: MutArray Float,
+  fillCol: Color,
+  strokeCol: Color,
+  strokeW: Float
 ): Bool =
-    if (n >= 2 && n <= 536870911 && n <= arrayLen(xs) && n <= arrayLen(ys) && base >= 0 && 3 + n * 2 <= arrayLen(arr) - base) {
-        arraySet(arr, base, packI32Pair(6, n));
-        arraySet(arr, base + 1, packI32Pair(fillCol, strokeCol));
-        arraySet(arr, base + 2, floatToBits64(strokeW));
-        let arrLen = arrayLen(arr);
-        let i = cell 0;
-        while (@i < n)
-            invariant 0 <= @i && @i <= n && n <= arrayLen(xs) && n <= arrayLen(ys) && arrLen == arrayLen(arr) && base >= 0 && base + 3 + n * 2 <= arrLen
-            decreases n - @i
-        {
-            let idx = @i;
-            let k = base + 3 + idx * 2;
-            if (k >= 0 && k < arrLen - 1) {
-                arraySet(arr, k, floatToBits64(arrayGet(xs, idx)));
-                arraySet(arr, k + 1, floatToBits64(arrayGet(ys, idx)))
-            } else ();
-            i <- idx + 1
-        };
-        true
-    } else false
+  if (n >= 2 && n <= 536870911 && n <= arrayLen(xs) && n <= arrayLen(ys) && base >= 0 && 3 + n * 2 <= arrayLen(arr) - base) {
+    arraySet(arr, base, packI32Pair(6, n));
+    arraySet(arr, base + 1, packI32Pair(fillCol, strokeCol));
+    arraySet(arr, base + 2, floatToBits64(strokeW));
+    let arrLen = arrayLen(arr);
+    let i = cell 0;
+    while (@i < n)
+      invariant 0 <= @i && @i <= n && n <= arrayLen(xs) && n <= arrayLen(ys) && arrLen == arrayLen(arr) && base >= 0 && base + 3 + n * 2 <= arrLen
+      decreases n - @i
+    {
+      let idx = @i;
+      let k = base + 3 + idx * 2;
+      if (k >= 0 && k < arrLen - 1) {
+        arraySet(arr, k, floatToBits64(arrayGet(xs, idx)));
+        arraySet(arr, k + 1, floatToBits64(arrayGet(ys, idx)))
+      } else ();
+      i <- idx + 1
+    };
+    true
+  } else false
 
 /// Zero-allocation polygon draw directly from flat `(xs, ys)` vertex arrays.
 pub verified def drawPolygonXY(dl: DrawList, xs: MutArray Float, ys: MutArray Float, count: Int, fillCol: Color, strokeCol: Color, strokeW: Float): Void = {
-    let n = minInt(count, minInt(arrayLen(xs), arrayLen(ys)));
-    if (n >= 2 && n <= 536870911) {
-        let totalWords = 3 + n * 2;
-        let arr = ensureWords(dl, totalWords);
-        let base = @dl.dlWordLen;
-        if (writePolygonXYWords(arr, base, n, xs, ys, fillCol, strokeCol, strokeW)) {
-            dl.dlWordLen <- base + totalWords;
-            bumpCmd(dl)
-        } else ()
+  let n = minInt(count, minInt(arrayLen(xs), arrayLen(ys)));
+  if (n >= 2 && n <= 536870911) {
+    let totalWords = 3 + n * 2;
+    let arr = ensureWords(dl, totalWords);
+    let base = @dl.dlWordLen;
+    if (writePolygonXYWords(arr, base, n, xs, ys, fillCol, strokeCol, strokeW)) {
+      dl.dlWordLen <- base + totalWords;
+      bumpCmd(dl)
     } else ()
+  } else ()
 }
 
 verified def writeRibbonWords(
-    arr: MutArray Int64,
-    base: Int,
-    n: Int,
-    samples: List (Float, Float, Float),
-    col: Color,
-    baseAlpha: Float
+  arr: MutArray Int64,
+  base: Int,
+  n: Int,
+  samples: List (Float, Float, Float),
+  col: Color,
+  baseAlpha: Float
 ): Bool =
-    if (n >= 2 && n <= 357913940 && base >= 0 && 3 + n * 3 <= arrayLen(arr) - base) {
-        let cap = arrayLen(arr);
-        arraySet(arr, base, packI32Pair(7, n));
-        arraySet(arr, base + 1, packI32Pair(col, 0));
-        arraySet(arr, base + 2, floatToBits64(clamp01(baseAlpha)));
-        let pos = cell (base + 3);
-        let cur = cell samples;
-        while (match @cur { Nil -> false, _ -> true })
-            invariant @pos >= 0 && @pos <= cap
-        {
-            let k = @pos;
-            let nextCur = match @cur {
-                Cons((sx, sy, sw), rest) -> {
-                    if (k <= cap - 3) {
-                        arraySet(arr, k, floatToBits64(sx));
-                        arraySet(arr, k + 1, floatToBits64(sy));
-                        arraySet(arr, k + 2, floatToBits64(sw))
-                    } else ();
-                    rest
-                },
-                Nil -> Nil,
-            };
-            let nextK = if (k <= cap - 3) k + 3 else k;
-            pos <- nextK;
-            cur <- nextCur
-        };
-        true
-    } else false
+  if (n >= 2 && n <= 357913940 && base >= 0 && 3 + n * 3 <= arrayLen(arr) - base) {
+    let cap = arrayLen(arr);
+    arraySet(arr, base, packI32Pair(7, n));
+    arraySet(arr, base + 1, packI32Pair(col, 0));
+    arraySet(arr, base + 2, floatToBits64(clamp01(baseAlpha)));
+    let pos = cell (base + 3);
+    let cur = cell samples;
+    while (match @cur { Nil -> false, _ -> true })
+      invariant @pos >= 0 && @pos <= cap
+    {
+      let k = @pos;
+      let nextCur = match @cur {
+        Cons((sx, sy, sw), rest) -> {
+          if (k <= cap - 3) {
+            arraySet(arr, k, floatToBits64(sx));
+            arraySet(arr, k + 1, floatToBits64(sy));
+            arraySet(arr, k + 2, floatToBits64(sw))
+          } else ();
+          rest
+        },
+        Nil -> Nil,
+      };
+      let nextK = if (k <= cap - 3) k + 3 else k;
+      pos <- nextK;
+      cur <- nextCur
+    };
+    true
+  } else false
 
 pub verified def drawRibbon(dl: DrawList, samples: List (Float, Float, Float), col: Color, baseAlpha: Float): Void = {
-    let n = len(samples);
-    if (n >= 2 && n <= 357913940) {
-        let totalWords = 3 + n * 3;
-        let arr = ensureWords(dl, totalWords);
-        let base = @dl.dlWordLen;
-        if (writeRibbonWords(arr, base, n, samples, col, baseAlpha)) {
-            dl.dlWordLen <- base + totalWords;
-            bumpCmd(dl)
-        } else ()
+  let n = len(samples);
+  if (n >= 2 && n <= 357913940) {
+    let totalWords = 3 + n * 3;
+    let arr = ensureWords(dl, totalWords);
+    let base = @dl.dlWordLen;
+    if (writeRibbonWords(arr, base, n, samples, col, baseAlpha)) {
+      dl.dlWordLen <- base + totalWords;
+      bumpCmd(dl)
     } else ()
+  } else ()
 }
 
 verified def writeTextWords(
-    arr: MutArray Int64,
-    base: Int,
-    sIdx: Int,
-    x: Float,
-    y: Float,
-    fontSize: Float,
-    styleBits: Int,
-    col: Color
+  arr: MutArray Int64,
+  base: Int,
+  sIdx: Int,
+  x: Float,
+  y: Float,
+  fontSize: Float,
+  styleBits: Int,
+  col: Color
 ): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 5) {
-        arraySet(arr, base, packI32Pair(8, sIdx));
-        arraySet(arr, base + 1, floatToBits64(x));
-        arraySet(arr, base + 2, floatToBits64(y));
-        arraySet(arr, base + 3, floatToBits64(fontSize));
-        arraySet(arr, base + 4, packI32Pair(styleBits, col));
-        true
-    } else false
+  if (base >= 0 && base <= arrayLen(arr) - 5) {
+    arraySet(arr, base, packI32Pair(8, sIdx));
+    arraySet(arr, base + 1, floatToBits64(x));
+    arraySet(arr, base + 2, floatToBits64(y));
+    arraySet(arr, base + 3, floatToBits64(fontSize));
+    arraySet(arr, base + 4, packI32Pair(styleBits, col));
+    true
+  } else false
 
 pub verified def drawText(dl: DrawList, x: Float, y: Float, font: FontSpec, align: TextAlign, col: Color, txt: String): Void =
-    if (strLen(txt) > 0 && colorA(col) > 0) {
-        let sIdx = dlInternStr(dl, txt);
-        let wtClass = clampInt(1, 9, font.fsWeight / 100);
-        let styleBits = (fontFamilyCode(font.fsFamily) << 16) | (textAlignCode(align) << 8) | wtClass;
-        let arr = ensureWords(dl, 5);
-        let base = @dl.dlWordLen;
-        if (writeTextWords(arr, base, sIdx, x, y, font.fsSize, styleBits, col)) {
-            dl.dlWordLen <- base + 5;
-            bumpCmd(dl)
-        } else ()
-    } else ()
-
-verified def writeImageWords(
-    arr: MutArray Int64,
-    base: Int,
-    sIdx: Int,
-    r: Rect,
-    cornerRadius: Float,
-    alpha: Float
-): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 7) {
-        arraySet(arr, base, packI32Pair(9, sIdx));
-        arraySet(arr, base + 1, floatToBits64(r.rx));
-        arraySet(arr, base + 2, floatToBits64(r.ry));
-        arraySet(arr, base + 3, floatToBits64(r.rw));
-        arraySet(arr, base + 4, floatToBits64(r.rh));
-        arraySet(arr, base + 5, floatToBits64(cornerRadius));
-        arraySet(arr, base + 6, floatToBits64(clamp01(alpha)));
-        true
-    } else false
-
-pub verified def drawImage(dl: DrawList, imgKey: String, r: Rect, cornerRadius: Float, alpha: Float): Void =
-    if (strLen(imgKey) > 0 && r.rw > 0.0 && r.rh > 0.0) {
-        let sIdx = dlInternStr(dl, imgKey);
-        let arr = ensureWords(dl, 7);
-        let base = @dl.dlWordLen;
-        if (writeImageWords(arr, base, sIdx, r, cornerRadius, alpha)) {
-            dl.dlWordLen <- base + 7;
-            bumpCmd(dl)
-        } else ()
-    } else ()
-
-verified def writePushClipWords(arr: MutArray Int64, base: Int, r: Rect): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 5) {
-        arraySet(arr, base, packI32Pair(10, 0));
-        arraySet(arr, base + 1, floatToBits64(r.rx));
-        arraySet(arr, base + 2, floatToBits64(r.ry));
-        arraySet(arr, base + 3, floatToBits64(r.rw));
-        arraySet(arr, base + 4, floatToBits64(r.rh));
-        true
-    } else false
-
-pub verified def pushClip(dl: DrawList, r: Rect): Void = {
+  if (strLen(txt) > 0 && colorA(col) > 0) {
+    let sIdx = dlInternStr(dl, txt);
+    let wtClass = clampInt(1, 9, font.fsWeight / 100);
+    let styleBits = (fontFamilyCode(font.fsFamily) << 16) | (textAlignCode(align) << 8) | wtClass;
     let arr = ensureWords(dl, 5);
     let base = @dl.dlWordLen;
-    if (writePushClipWords(arr, base, r)) {
-        dl.dlWordLen <- base + 5;
-        bumpCmd(dl)
+    if (writeTextWords(arr, base, sIdx, x, y, font.fsSize, styleBits, col)) {
+      dl.dlWordLen <- base + 5;
+      bumpCmd(dl)
     } else ()
+  } else ()
+
+verified def writeImageWords(
+  arr: MutArray Int64,
+  base: Int,
+  sIdx: Int,
+  r: Rect,
+  cornerRadius: Float,
+  alpha: Float
+): Bool =
+  if (base >= 0 && base <= arrayLen(arr) - 7) {
+    arraySet(arr, base, packI32Pair(9, sIdx));
+    arraySet(arr, base + 1, floatToBits64(r.rx));
+    arraySet(arr, base + 2, floatToBits64(r.ry));
+    arraySet(arr, base + 3, floatToBits64(r.rw));
+    arraySet(arr, base + 4, floatToBits64(r.rh));
+    arraySet(arr, base + 5, floatToBits64(cornerRadius));
+    arraySet(arr, base + 6, floatToBits64(clamp01(alpha)));
+    true
+  } else false
+
+pub verified def drawImage(dl: DrawList, imgKey: String, r: Rect, cornerRadius: Float, alpha: Float): Void =
+  if (strLen(imgKey) > 0 && r.rw > 0.0 && r.rh > 0.0) {
+    let sIdx = dlInternStr(dl, imgKey);
+    let arr = ensureWords(dl, 7);
+    let base = @dl.dlWordLen;
+    if (writeImageWords(arr, base, sIdx, r, cornerRadius, alpha)) {
+      dl.dlWordLen <- base + 7;
+      bumpCmd(dl)
+    } else ()
+  } else ()
+
+verified def writePushClipWords(arr: MutArray Int64, base: Int, r: Rect): Bool =
+  if (base >= 0 && base <= arrayLen(arr) - 5) {
+    arraySet(arr, base, packI32Pair(10, 0));
+    arraySet(arr, base + 1, floatToBits64(r.rx));
+    arraySet(arr, base + 2, floatToBits64(r.ry));
+    arraySet(arr, base + 3, floatToBits64(r.rw));
+    arraySet(arr, base + 4, floatToBits64(r.rh));
+    true
+  } else false
+
+pub verified def pushClip(dl: DrawList, r: Rect): Void = {
+  let arr = ensureWords(dl, 5);
+  let base = @dl.dlWordLen;
+  if (writePushClipWords(arr, base, r)) {
+    dl.dlWordLen <- base + 5;
+    bumpCmd(dl)
+  } else ()
 }
 
 verified def writePushCircleClipWords(arr: MutArray Int64, base: Int, cx: Float, cy: Float, radius: Float): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 4) {
-        arraySet(arr, base, packI32Pair(16, 0));
-        arraySet(arr, base + 1, floatToBits64(cx));
-        arraySet(arr, base + 2, floatToBits64(cy));
-        arraySet(arr, base + 3, floatToBits64(maxFloat(0.0, radius)));
-        true
-    } else false
+  if (base >= 0 && base <= arrayLen(arr) - 4) {
+    arraySet(arr, base, packI32Pair(16, 0));
+    arraySet(arr, base + 1, floatToBits64(cx));
+    arraySet(arr, base + 2, floatToBits64(cy));
+    arraySet(arr, base + 3, floatToBits64(maxFloat(0.0, radius)));
+    true
+  } else false
 
 pub verified def pushCircleClip(dl: DrawList, cx: Float, cy: Float, radius: Float): Void = {
-    let arr = ensureWords(dl, 4);
-    let base = @dl.dlWordLen;
-    if (writePushCircleClipWords(arr, base, cx, cy, radius)) {
-        dl.dlWordLen <- base + 4;
-        bumpCmd(dl)
-    } else ()
+  let arr = ensureWords(dl, 4);
+  let base = @dl.dlWordLen;
+  if (writePushCircleClipWords(arr, base, cx, cy, radius)) {
+    dl.dlWordLen <- base + 4;
+    bumpCmd(dl)
+  } else ()
 }
 
 verified def writeSingleOpWord(arr: MutArray Int64, base: Int, op: Int): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 1) {
-        arraySet(arr, base, packI32Pair(op, 0));
-        true
-    } else false
+  if (base >= 0 && base <= arrayLen(arr) - 1) {
+    arraySet(arr, base, packI32Pair(op, 0));
+    true
+  } else false
 
 pub verified def popClip(dl: DrawList): Void = {
-    let arr = ensureWords(dl, 1);
-    let base = @dl.dlWordLen;
-    if (writeSingleOpWord(arr, base, 11)) {
-        dl.dlWordLen <- base + 1;
-        bumpCmd(dl)
-    } else ()
+  let arr = ensureWords(dl, 1);
+  let base = @dl.dlWordLen;
+  if (writeSingleOpWord(arr, base, 11)) {
+    dl.dlWordLen <- base + 1;
+    bumpCmd(dl)
+  } else ()
 }
 
 verified def writePushTransformWords(
-    arr: MutArray Int64,
-    base: Int,
-    tx: Float,
-    ty: Float,
-    scaleX: Float,
-    scaleY: Float,
-    rotDeg: Float
+  arr: MutArray Int64,
+  base: Int,
+  tx: Float,
+  ty: Float,
+  scaleX: Float,
+  scaleY: Float,
+  rotDeg: Float
 ): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 6) {
-        arraySet(arr, base, packI32Pair(12, 0));
-        arraySet(arr, base + 1, floatToBits64(tx));
-        arraySet(arr, base + 2, floatToBits64(ty));
-        arraySet(arr, base + 3, floatToBits64(scaleX));
-        arraySet(arr, base + 4, floatToBits64(scaleY));
-        arraySet(arr, base + 5, floatToBits64(rotDeg));
-        true
-    } else false
+  if (base >= 0 && base <= arrayLen(arr) - 6) {
+    arraySet(arr, base, packI32Pair(12, 0));
+    arraySet(arr, base + 1, floatToBits64(tx));
+    arraySet(arr, base + 2, floatToBits64(ty));
+    arraySet(arr, base + 3, floatToBits64(scaleX));
+    arraySet(arr, base + 4, floatToBits64(scaleY));
+    arraySet(arr, base + 5, floatToBits64(rotDeg));
+    true
+  } else false
 
 pub verified def pushTransform(dl: DrawList, tx: Float, ty: Float, scaleX: Float, scaleY: Float, rotDeg: Float): Void = {
-    let arr = ensureWords(dl, 6);
-    let base = @dl.dlWordLen;
-    if (writePushTransformWords(arr, base, tx, ty, scaleX, scaleY, rotDeg)) {
-        dl.dlWordLen <- base + 6;
-        bumpCmd(dl)
-    } else ()
+  let arr = ensureWords(dl, 6);
+  let base = @dl.dlWordLen;
+  if (writePushTransformWords(arr, base, tx, ty, scaleX, scaleY, rotDeg)) {
+    dl.dlWordLen <- base + 6;
+    bumpCmd(dl)
+  } else ()
 }
 
 pub verified def popTransform(dl: DrawList): Void = {
-    let arr = ensureWords(dl, 1);
-    let base = @dl.dlWordLen;
-    if (writeSingleOpWord(arr, base, 13)) {
-        dl.dlWordLen <- base + 1;
-        bumpCmd(dl)
-    } else ()
+  let arr = ensureWords(dl, 1);
+  let base = @dl.dlWordLen;
+  if (writeSingleOpWord(arr, base, 13)) {
+    dl.dlWordLen <- base + 1;
+    bumpCmd(dl)
+  } else ()
 }
 
 verified def writeImeInputWords(
-    arr: MutArray Int64,
-    base: Int,
-    idIdx: Int,
-    valIdx: Int,
-    phIdx: Int,
-    r: Rect,
-    padX: Float,
-    fontSize: Float,
-    styleBits: Int,
-    textCol: Color,
-    phCol: Color,
-    caretCol: Color
+  arr: MutArray Int64,
+  base: Int,
+  idIdx: Int,
+  valIdx: Int,
+  phIdx: Int,
+  r: Rect,
+  padX: Float,
+  fontSize: Float,
+  styleBits: Int,
+  textCol: Color,
+  phCol: Color,
+  caretCol: Color
 ): Bool =
-    if (base >= 0 && base <= arrayLen(arr) - 10) {
-        arraySet(arr, base, packI32Pair(14, idIdx));
-        arraySet(arr, base + 1, packI32Pair(valIdx, phIdx));
-        arraySet(arr, base + 2, floatToBits64(r.rx));
-        arraySet(arr, base + 3, floatToBits64(r.ry));
-        arraySet(arr, base + 4, floatToBits64(r.rw));
-        arraySet(arr, base + 5, floatToBits64(r.rh));
-        arraySet(arr, base + 6, floatToBits64(padX));
-        arraySet(arr, base + 7, floatToBits64(fontSize));
-        arraySet(arr, base + 8, packI32Pair(styleBits, textCol));
-        arraySet(arr, base + 9, packI32Pair(phCol, caretCol));
-        true
-    } else false
+  if (base >= 0 && base <= arrayLen(arr) - 10) {
+    arraySet(arr, base, packI32Pair(14, idIdx));
+    arraySet(arr, base + 1, packI32Pair(valIdx, phIdx));
+    arraySet(arr, base + 2, floatToBits64(r.rx));
+    arraySet(arr, base + 3, floatToBits64(r.ry));
+    arraySet(arr, base + 4, floatToBits64(r.rw));
+    arraySet(arr, base + 5, floatToBits64(r.rh));
+    arraySet(arr, base + 6, floatToBits64(padX));
+    arraySet(arr, base + 7, floatToBits64(fontSize));
+    arraySet(arr, base + 8, packI32Pair(styleBits, textCol));
+    arraySet(arr, base + 9, packI32Pair(phCol, caretCol));
+    true
+  } else false
 
 pub verified def emitImeInput(
-    dl: DrawList,
-    inputId: String,
-    val: String,
-    placeholder: String,
-    r: Rect,
-    padX: Float,
-    font: FontSpec,
-    textCol: Color,
-    phCol: Color,
-    caretCol: Color
+  dl: DrawList,
+  inputId: String,
+  val: String,
+  placeholder: String,
+  r: Rect,
+  padX: Float,
+  font: FontSpec,
+  textCol: Color,
+  phCol: Color,
+  caretCol: Color
 ): Void = {
-    let idIdx = dlInternStr(dl, inputId);
-    let valIdx = dlInternStr(dl, val);
-    let phIdx = dlInternStr(dl, placeholder);
-    let wtClass = clampInt(1, 9, font.fsWeight / 100);
-    let styleBits = (fontFamilyCode(font.fsFamily) << 16) | wtClass;
-    let arr = ensureWords(dl, 10);
-    let base = @dl.dlWordLen;
-    if (writeImeInputWords(arr, base, idIdx, valIdx, phIdx, r, padX, font.fsSize, styleBits, textCol, phCol, caretCol)) {
-        dl.dlWordLen <- base + 10;
-        bumpCmd(dl)
-    } else ()
+  let idIdx = dlInternStr(dl, inputId);
+  let valIdx = dlInternStr(dl, val);
+  let phIdx = dlInternStr(dl, placeholder);
+  let wtClass = clampInt(1, 9, font.fsWeight / 100);
+  let styleBits = (fontFamilyCode(font.fsFamily) << 16) | wtClass;
+  let arr = ensureWords(dl, 10);
+  let base = @dl.dlWordLen;
+  if (writeImeInputWords(arr, base, idIdx, valIdx, phIdx, r, padX, font.fsSize, styleBits, textCol, phCol, caretCol)) {
+    dl.dlWordLen <- base + 10;
+    bumpCmd(dl)
+  } else ()
 }
 
 pub verified def emitImeClear(dl: DrawList): Void = {
-    let arr = ensureWords(dl, 1);
-    let base = @dl.dlWordLen;
-    if (writeSingleOpWord(arr, base, 15)) {
-        dl.dlWordLen <- base + 1;
-        bumpCmd(dl)
-    } else ()
+  let arr = ensureWords(dl, 1);
+  let base = @dl.dlWordLen;
+  if (writeSingleOpWord(arr, base, 15)) {
+    dl.dlWordLen <- base + 1;
+    bumpCmd(dl)
+  } else ()
 }

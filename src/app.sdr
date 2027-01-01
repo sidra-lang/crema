@@ -8,15 +8,15 @@ use std.list.listAppend
 use std.map.{Map, mapNew, mapGet, mapInsert}
 use std.control.{Mappable, map}
 use crema.gfx.{
-    Vec2, vec2, Rect, rect, minFloat, maxFloat, clampFloat,
-    DrawList, drawListWithCap, dlClear,
-    dlWordCount, dlStrCount, dlRawWords, dlRawStrs, drawClearBg, emitImeClear
+  Vec2, vec2, Rect, rect, minFloat, maxFloat, clampFloat,
+  DrawList, drawListWithCap, dlClear,
+  dlWordCount, dlStrCount, dlRawWords, dlRawStrs, drawClearBg, emitImeClear
 }
 use crema.ui.{
-    Theme, Element, scrollPinnedSentinel,
-    UiHitAction, ActClick, ActFocusInput, ActSwallow,
-    PlacedHitbox, PlacedScroll, PlacedDrag, PlacedWheel, UiFrameCtx, MkUiFrameCtx,
-    renderUiRoot, hitTestUi, findScrollZoneAt, findDragZoneAt, findWheelZoneAt
+  Theme, Element, scrollPinnedSentinel,
+  UiHitAction, ActClick, ActFocusInput, ActSwallow,
+  PlacedHitbox, PlacedScroll, PlacedDrag, PlacedWheel, UiFrameCtx, MkUiFrameCtx,
+  renderUiRoot, hitTestUi, findScrollZoneAt, findDragZoneAt, findWheelZoneAt
 }
 
 // ============================================================================
@@ -24,19 +24,19 @@ use crema.ui.{
 // ============================================================================
 
 pub data HostBridge {
-    MkHostBridge {
-        hbPresent: (MutArray Int64, Int, MutArray String, Int) -> Void,
-        hbSetCursor: String -> Void,
-        hbFocusIme: (String, String, Float, Float, Float, Float, Float) -> Void,
-        hbBlurIme: () -> Void,
-    },
+  MkHostBridge {
+    hbPresent: (MutArray Int64, Int, MutArray String, Int) -> Void,
+    hbSetCursor: String -> Void,
+    hbFocusIme: (String, String, Float, Float, Float, Float, Float) -> Void,
+    hbBlurIme: () -> Void,
+  },
 }
 
 pub verified def headlessHost(): HostBridge = MkHostBridge {
-    hbPresent: (_w, _wc, _s, _sc) -> (),
-    hbSetCursor: (_c) -> (),
-    hbFocusIme: (_id, _v, _x, _y, _w, _h, _px) -> (),
-    hbBlurIme: () -> (),
+  hbPresent: (_w, _wc, _s, _sc) -> (),
+  hbSetCursor: (_c) -> (),
+  hbFocusIme: (_id, _v, _x, _y, _w, _h, _px) -> (),
+  hbBlurIme: () -> (),
 }
 
 // ============================================================================
@@ -44,40 +44,40 @@ pub verified def headlessHost(): HostBridge = MkHostBridge {
 // ============================================================================
 
 pub data Cmd msg {
-    CmdNone,
-    CmdBatch(List (Cmd msg)),
-    CmdEmit(msg),
-    CmdPerform(() -> Void),
-    CmdScrollTo(String, Float),
-    CmdScrollToBottom(String),
-    CmdBlurIme,
-    CmdRedraw,
+  CmdNone,
+  CmdBatch(List (Cmd msg)),
+  CmdEmit(msg),
+  CmdPerform(() -> Void),
+  CmdScrollTo(String, Float),
+  CmdScrollToBottom(String),
+  CmdBlurIme,
+  CmdRedraw,
 }
 
 pub verified def mapCmd(f: a -> b, cmd: Cmd a): Cmd b = match cmd {
-    CmdNone -> CmdNone,
-    CmdBatch(cs) -> CmdBatch(map(cs, (c) -> mapCmd(f, c))),
-    CmdEmit(m) -> CmdEmit(f(m)),
-    CmdPerform(eff) -> CmdPerform(eff),
-    CmdScrollTo(sid, off) -> CmdScrollTo(sid, off),
-    CmdScrollToBottom(sid) -> CmdScrollToBottom(sid),
-    CmdBlurIme -> CmdBlurIme,
-    CmdRedraw -> CmdRedraw,
+  CmdNone -> CmdNone,
+  CmdBatch(cs) -> CmdBatch(map(cs, (c) -> mapCmd(f, c))),
+  CmdEmit(m) -> CmdEmit(f(m)),
+  CmdPerform(eff) -> CmdPerform(eff),
+  CmdScrollTo(sid, off) -> CmdScrollTo(sid, off),
+  CmdScrollToBottom(sid) -> CmdScrollToBottom(sid),
+  CmdBlurIme -> CmdBlurIme,
+  CmdRedraw -> CmdRedraw,
 }
 
 def mapCmdEff(f: a -> b / e, cmd: Cmd a): Cmd b / e = match cmd {
-    CmdNone -> CmdNone,
-    CmdBatch(cs) -> CmdBatch(map(cs, (c) -> mapCmdEff(f, c))),
-    CmdEmit(m) -> CmdEmit(f(m)),
-    CmdPerform(eff) -> CmdPerform(eff),
-    CmdScrollTo(sid, off) -> CmdScrollTo(sid, off),
-    CmdScrollToBottom(sid) -> CmdScrollToBottom(sid),
-    CmdBlurIme -> CmdBlurIme,
-    CmdRedraw -> CmdRedraw,
+  CmdNone -> CmdNone,
+  CmdBatch(cs) -> CmdBatch(map(cs, (c) -> mapCmdEff(f, c))),
+  CmdEmit(m) -> CmdEmit(f(m)),
+  CmdPerform(eff) -> CmdPerform(eff),
+  CmdScrollTo(sid, off) -> CmdScrollTo(sid, off),
+  CmdScrollToBottom(sid) -> CmdScrollToBottom(sid),
+  CmdBlurIme -> CmdBlurIme,
+  CmdRedraw -> CmdRedraw,
 }
 
 instance Mappable Cmd {
-    def map(cmd, f) = mapCmdEff(f, cmd)
+  def map(cmd, f) = mapCmdEff(f, cmd)
 }
 
 pub verified def cmdNone(): Cmd msg = CmdNone
@@ -90,148 +90,148 @@ pub verified def cmdRedraw(): Cmd msg = CmdRedraw
 // ============================================================================
 
 pub data AppConfig model msg {
-    MkAppConfig {
-        appTheme: Theme,
-        appDynamicTheme: Option (model -> Theme),
-        appInit: Rect -> (model, Cmd msg),
-        appUpdate: (msg, model) -> (model, Cmd msg),
-        appView: (Rect, model) -> Element msg,
-        appTick: Option ((Float, Rect, model) -> (model, Cmd msg)),
-        appOnKey: Option (String -> Option msg),
-    },
+  MkAppConfig {
+    appTheme: Theme,
+    appDynamicTheme: Option (model -> Theme),
+    appInit: Rect -> (model, Cmd msg),
+    appUpdate: (msg, model) -> (model, Cmd msg),
+    appView: (Rect, model) -> Element msg,
+    appTick: Option ((Float, Rect, model) -> (model, Cmd msg)),
+    appOnKey: Option (String -> Option msg),
+  },
 }
 
 pub verified def basicUiApp(
-    theme: Theme,
-    initFn: Rect -> (model, Cmd msg),
-    updateFn: (msg, model) -> (model, Cmd msg),
-    viewFn: (Rect, model) -> Element msg
+  theme: Theme,
+  initFn: Rect -> (model, Cmd msg),
+  updateFn: (msg, model) -> (model, Cmd msg),
+  viewFn: (Rect, model) -> Element msg
 ): AppConfig model msg = MkAppConfig {
-    appTheme: theme,
-    appDynamicTheme: None,
-    appInit: initFn,
-    appUpdate: updateFn,
-    appView: viewFn,
-    appTick: None,
-    appOnKey: None,
+  appTheme: theme,
+  appDynamicTheme: None,
+  appInit: initFn,
+  appUpdate: updateFn,
+  appView: viewFn,
+  appTick: None,
+  appOnKey: None,
 }
 
 pub verified def realtimeGameApp(
-    theme: Theme,
-    initFn: Rect -> (model, Cmd msg),
-    updateFn: (msg, model) -> (model, Cmd msg),
-    tickFn: (Float, Rect, model) -> (model, Cmd msg),
-    viewFn: (Rect, model) -> Element msg
+  theme: Theme,
+  initFn: Rect -> (model, Cmd msg),
+  updateFn: (msg, model) -> (model, Cmd msg),
+  tickFn: (Float, Rect, model) -> (model, Cmd msg),
+  viewFn: (Rect, model) -> Element msg
 ): AppConfig model msg = MkAppConfig {
-    appTheme: theme,
-    appDynamicTheme: None,
-    appInit: initFn,
-    appUpdate: updateFn,
-    appTick: Some(tickFn),
-    appView: viewFn,
-    appOnKey: None,
+  appTheme: theme,
+  appDynamicTheme: None,
+  appInit: initFn,
+  appUpdate: updateFn,
+  appTick: Some(tickFn),
+  appView: viewFn,
+  appOnKey: None,
 }
 
 pub data Runtime model msg {
-    MkRuntime {
-        rtCfg: AppConfig model msg,
-        rtHost: HostBridge,
-        rtModel: Cell model,
-        rtDrawList: DrawList,
-        rtViewport: Cell Rect,
-        rtPointer: Cell Vec2,
-        rtPointerDown: Cell Bool,
-        rtHoveredKey: Cell String,
-        rtLastCursor: Cell String,
-        rtFocusedInput: Cell String,
-        rtInputHandler: Cell (Option (String -> msg)),
-        rtSubmitMsg: Cell (Option msg),
-        rtScrollOffsets: Map String Float,
-        rtHits: Cell (List (PlacedHitbox msg)),
-        rtScrolls: Cell (List PlacedScroll),
-        rtDrags: Cell (List (PlacedDrag msg)),
-        rtWheels: Cell (List (PlacedWheel msg)),
-        rtDirty: Cell Bool,
-        rtTickAutoDirty: Cell Bool,
-    },
+  MkRuntime {
+    rtCfg: AppConfig model msg,
+    rtHost: HostBridge,
+    rtModel: Cell model,
+    rtDrawList: DrawList,
+    rtViewport: Cell Rect,
+    rtPointer: Cell Vec2,
+    rtPointerDown: Cell Bool,
+    rtHoveredKey: Cell String,
+    rtLastCursor: Cell String,
+    rtFocusedInput: Cell String,
+    rtInputHandler: Cell (Option (String -> msg)),
+    rtSubmitMsg: Cell (Option msg),
+    rtScrollOffsets: Map String Float,
+    rtHits: Cell (List (PlacedHitbox msg)),
+    rtScrolls: Cell (List PlacedScroll),
+    rtDrags: Cell (List (PlacedDrag msg)),
+    rtWheels: Cell (List (PlacedWheel msg)),
+    rtDirty: Cell Bool,
+    rtTickAutoDirty: Cell Bool,
+  },
 }
 
 // Stack-safe iterative command queue runner (zero recursion, handles arbitrarily deep `CmdBatch` / `CmdEmit`)
 verified def runCmdQueue(rt: Runtime model msg, firstCmd: Cmd msg): Void = {
-    let queue: Cell (List (Cmd msg)) = cell [firstCmd];
-    while (match @queue { Nil -> false, _ -> true }) {
-        match @queue {
-            Cons(cmd, rest) -> {
-                queue <- rest;
-                match cmd {
-                    CmdNone -> (),
-                    CmdBatch(cs) -> queue <- listAppend(cs, @queue),
-                    CmdEmit(m) -> {
-                        let (mNext, nextCmd) = rt.rtCfg.appUpdate(m, @rt.rtModel);
-                        rt.rtModel <- mNext;
-                        rt.rtDirty <- true;
-                        queue <- listAppend(@queue, [nextCmd])
-                    },
-                    CmdPerform(eff) -> eff(),
-                    CmdScrollTo(sid, off) -> {
-                        mapInsert(rt.rtScrollOffsets, sid, maxFloat(0.0, off));
-                        rt.rtDirty <- true
-                    },
-                    CmdScrollToBottom(sid) -> {
-                        mapInsert(rt.rtScrollOffsets, sid, scrollPinnedSentinel());
-                        rt.rtDirty <- true
-                    },
-                    CmdBlurIme -> {
-                        if (strLen(@rt.rtFocusedInput) > 0) {
-                            rt.rtFocusedInput <- "";
-                            rt.rtInputHandler <- None;
-                            rt.rtSubmitMsg <- None;
-                            rt.rtDirty <- true
-                        } else ();
-                        rt.rtHost.hbBlurIme()
-                    },
-                    CmdRedraw -> rt.rtDirty <- true,
-                }
-            },
-            Nil -> (),
+  let queue: Cell (List (Cmd msg)) = cell [firstCmd];
+  while (match @queue { Nil -> false, _ -> true }) {
+    match @queue {
+      Cons(cmd, rest) -> {
+        queue <- rest;
+        match cmd {
+          CmdNone -> (),
+          CmdBatch(cs) -> queue <- listAppend(cs, @queue),
+          CmdEmit(m) -> {
+            let (mNext, nextCmd) = rt.rtCfg.appUpdate(m, @rt.rtModel);
+            rt.rtModel <- mNext;
+            rt.rtDirty <- true;
+            queue <- listAppend(@queue, [nextCmd])
+          },
+          CmdPerform(eff) -> eff(),
+          CmdScrollTo(sid, off) -> {
+            mapInsert(rt.rtScrollOffsets, sid, maxFloat(0.0, off));
+            rt.rtDirty <- true
+          },
+          CmdScrollToBottom(sid) -> {
+            mapInsert(rt.rtScrollOffsets, sid, scrollPinnedSentinel());
+            rt.rtDirty <- true
+          },
+          CmdBlurIme -> {
+            if (strLen(@rt.rtFocusedInput) > 0) {
+              rt.rtFocusedInput <- "";
+              rt.rtInputHandler <- None;
+              rt.rtSubmitMsg <- None;
+              rt.rtDirty <- true
+            } else ();
+            rt.rtHost.hbBlurIme()
+          },
+          CmdRedraw -> rt.rtDirty <- true,
         }
+      },
+      Nil -> (),
     }
+  }
 }
 
 pub verified def rtDispatch(rt: Runtime model msg, actionMsg: msg): Void = {
-    let (mNext, cmd) = rt.rtCfg.appUpdate(actionMsg, @rt.rtModel);
-    rt.rtModel <- mNext;
-    rt.rtDirty <- true;
-    runCmdQueue(rt, cmd)
+  let (mNext, cmd) = rt.rtCfg.appUpdate(actionMsg, @rt.rtModel);
+  rt.rtModel <- mNext;
+  rt.rtDirty <- true;
+  runCmdQueue(rt, cmd)
 }
 
 pub verified def runtimeCreate(cfg: AppConfig model msg, width: Float, height: Float, host: HostBridge): Runtime model msg = {
-    let vp = rect(0.0, 0.0, maxFloat(240.0, width), maxFloat(180.0, height));
-    let (m0, initCmd) = cfg.appInit(vp);
-    let dl = drawListWithCap(512, 64);
-    let rt = MkRuntime {
-        rtCfg: cfg,
-        rtHost: host,
-        rtModel: cell m0,
-        rtDrawList: dl,
-        rtViewport: cell vp,
-        rtPointer: cell vec2(-9999.0, -9999.0),
-        rtPointerDown: cell false,
-        rtHoveredKey: cell "",
-        rtLastCursor: cell "default",
-        rtFocusedInput: cell "",
-        rtInputHandler: cell None,
-        rtSubmitMsg: cell None,
-        rtScrollOffsets: mapNew(),
-        rtHits: cell Nil,
-        rtScrolls: cell Nil,
-        rtDrags: cell Nil,
-        rtWheels: cell Nil,
-        rtDirty: cell true,
-        rtTickAutoDirty: cell true,
-    };
-    runCmdQueue(rt, initCmd);
-    rt
+  let vp = rect(0.0, 0.0, maxFloat(240.0, width), maxFloat(180.0, height));
+  let (m0, initCmd) = cfg.appInit(vp);
+  let dl = drawListWithCap(512, 64);
+  let rt = MkRuntime {
+    rtCfg: cfg,
+    rtHost: host,
+    rtModel: cell m0,
+    rtDrawList: dl,
+    rtViewport: cell vp,
+    rtPointer: cell vec2(-9999.0, -9999.0),
+    rtPointerDown: cell false,
+    rtHoveredKey: cell "",
+    rtLastCursor: cell "default",
+    rtFocusedInput: cell "",
+    rtInputHandler: cell None,
+    rtSubmitMsg: cell None,
+    rtScrollOffsets: mapNew(),
+    rtHits: cell Nil,
+    rtScrolls: cell Nil,
+    rtDrags: cell Nil,
+    rtWheels: cell Nil,
+    rtDirty: cell true,
+    rtTickAutoDirty: cell true,
+  };
+  runCmdQueue(rt, initCmd);
+  rt
 }
 
 pub verified def rtModel(rt: Runtime model msg): model = @rt.rtModel
@@ -242,218 +242,218 @@ pub verified def rtMarkDirty(rt: Runtime model msg): Void = rt.rtDirty <- true
 
 // Renders current view into `rt.rtDrawList` and updates hitboxes/scroll bounds in-place
 pub verified def rtRenderOffscreen(rt: Runtime model msg): DrawList = {
-    let dl = rt.rtDrawList;
-    dlClear(dl);
-    let vp = @rt.rtViewport;
-    let curModel = @rt.rtModel;
-    let th = match rt.rtCfg.appDynamicTheme {
-        Some(tf) -> tf(curModel),
-        None -> rt.rtCfg.appTheme,
-    };
-    drawClearBg(dl, th.thBgTop, th.thBgMid, th.thBgBot);
+  let dl = rt.rtDrawList;
+  dlClear(dl);
+  let vp = @rt.rtViewport;
+  let curModel = @rt.rtModel;
+  let th = match rt.rtCfg.appDynamicTheme {
+    Some(tf) -> tf(curModel),
+    None -> rt.rtCfg.appTheme,
+  };
+  drawClearBg(dl, th.thBgTop, th.thBgMid, th.thBgBot);
 
-    let fctx = MkUiFrameCtx {
-        ufTheme: th,
-        ufViewport: vp,
-        ufPointer: @rt.rtPointer,
-        ufPointerDown: @rt.rtPointerDown,
-        ufHoveredKey: @rt.rtHoveredKey,
-        ufFocusedInput: @rt.rtFocusedInput,
-        ufScrolls: rt.rtScrollOffsets,
-    };
-    let rootEl = rt.rtCfg.appView(vp, curModel);
-    let res = renderUiRoot(rootEl, fctx, dl);
-    rt.rtHits <- res.urHits;
-    rt.rtScrolls <- res.urScrolls;
-    rt.rtDrags <- res.urDrags;
-    rt.rtWheels <- res.urWheels;
-    match res.urActiveIme {
-        Some(_) -> (),
-        None -> emitImeClear(dl),
-    };
+  let fctx = MkUiFrameCtx {
+    ufTheme: th,
+    ufViewport: vp,
+    ufPointer: @rt.rtPointer,
+    ufPointerDown: @rt.rtPointerDown,
+    ufHoveredKey: @rt.rtHoveredKey,
+    ufFocusedInput: @rt.rtFocusedInput,
+    ufScrolls: rt.rtScrollOffsets,
+  };
+  let rootEl = rt.rtCfg.appView(vp, curModel);
+  let res = renderUiRoot(rootEl, fctx, dl);
+  rt.rtHits <- res.urHits;
+  rt.rtScrolls <- res.urScrolls;
+  rt.rtDrags <- res.urDrags;
+  rt.rtWheels <- res.urWheels;
+  match res.urActiveIme {
+    Some(_) -> (),
+    None -> emitImeClear(dl),
+  };
 
-    // Clamp stored scroll offsets to newly computed `psMaxScroll` (preserving sticky-bottom sentinel)
-    let curS = cell res.urScrolls;
-    while (match @curS { Nil -> false, _ -> true }) {
-        match @curS {
-            Cons(sz, rest) -> {
-                match mapGet(rt.rtScrollOffsets, sz.psId) {
-                    Some(curOff) ->
-                        if (sz.psStickyDefault && curOff >= scrollPinnedSentinel() - 10.0) ()
-                        else if (curOff > sz.psMaxScroll) mapInsert(rt.rtScrollOffsets, sz.psId, sz.psMaxScroll)
-                        else (),
-                    None -> (),
-                };
-                curS <- rest
-            },
-            Nil -> (),
-        }
-    };
+  // Clamp stored scroll offsets to newly computed `psMaxScroll` (preserving sticky-bottom sentinel)
+  let curS = cell res.urScrolls;
+  while (match @curS { Nil -> false, _ -> true }) {
+    match @curS {
+      Cons(sz, rest) -> {
+        match mapGet(rt.rtScrollOffsets, sz.psId) {
+          Some(curOff) ->
+            if (sz.psStickyDefault && curOff >= scrollPinnedSentinel() - 10.0) ()
+            else if (curOff > sz.psMaxScroll) mapInsert(rt.rtScrollOffsets, sz.psId, sz.psMaxScroll)
+            else (),
+          None -> (),
+        };
+        curS <- rest
+      },
+      Nil -> (),
+    }
+  };
 
-    rt.rtDirty <- false;
-    dl
+  rt.rtDirty <- false;
+  dl
 }
 
 // Steps frame simulation (if `appTick` is `Some`), skips rendering if clean in pure-UI mode, and presents via `rtHost`
 pub verified def rtStepFrame(rt: Runtime model msg, dtMs: Float, width: Float, height: Float): Bool = {
-    let prevVp = @rt.rtViewport;
-    let nw = maxFloat(240.0, width);
-    let nh = maxFloat(180.0, height);
-    if (nw != prevVp.rw || nh != prevVp.rh) {
-        rt.rtViewport <- rect(0.0, 0.0, nw, nh);
-        rt.rtDirty <- true
-    } else ();
+  let prevVp = @rt.rtViewport;
+  let nw = maxFloat(240.0, width);
+  let nh = maxFloat(180.0, height);
+  if (nw != prevVp.rw || nh != prevVp.rh) {
+    rt.rtViewport <- rect(0.0, 0.0, nw, nh);
+    rt.rtDirty <- true
+  } else ();
 
-    match rt.rtCfg.appTick {
-        Some(tickFn) -> {
-            let (m1, cmd) = tickFn(dtMs, @rt.rtViewport, @rt.rtModel);
-            rt.rtModel <- m1;
-            if (@rt.rtTickAutoDirty) rt.rtDirty <- true else ();
-            runCmdQueue(rt, cmd)
-        },
-        None -> (),
-    };
+  match rt.rtCfg.appTick {
+    Some(tickFn) -> {
+      let (m1, cmd) = tickFn(dtMs, @rt.rtViewport, @rt.rtModel);
+      rt.rtModel <- m1;
+      if (@rt.rtTickAutoDirty) rt.rtDirty <- true else ();
+      runCmdQueue(rt, cmd)
+    },
+    None -> (),
+  };
 
-    if (!(@rt.rtDirty)) false
-    else {
-        let dl = rtRenderOffscreen(rt);
-        rt.rtHost.hbPresent(dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
-        true
-    }
+  if (!(@rt.rtDirty)) false
+  else {
+    let dl = rtRenderOffscreen(rt);
+    rt.rtHost.hbPresent(dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
+    true
+  }
 }
 
 pub verified def rtPointerMove(rt: Runtime model msg, x: Float, y: Float): Void = {
-    rt.rtPointer <- vec2(x, y);
-    let (nextKey, nextCur) = match hitTestUi(@rt.rtHits, x, y) {
-        Some(hb) -> (hb.phKey, hb.phCursor),
-        None -> ("", "default"),
-    };
-    if (nextKey != @rt.rtHoveredKey) {
-        rt.rtHoveredKey <- nextKey;
-        rt.rtDirty <- true
-    } else ();
-    if (nextCur != @rt.rtLastCursor) {
-        rt.rtLastCursor <- nextCur;
-        rt.rtHost.hbSetCursor(nextCur)
-    } else ()
+  rt.rtPointer <- vec2(x, y);
+  let (nextKey, nextCur) = match hitTestUi(@rt.rtHits, x, y) {
+    Some(hb) -> (hb.phKey, hb.phCursor),
+    None -> ("", "default"),
+  };
+  if (nextKey != @rt.rtHoveredKey) {
+    rt.rtHoveredKey <- nextKey;
+    rt.rtDirty <- true
+  } else ();
+  if (nextCur != @rt.rtLastCursor) {
+    rt.rtLastCursor <- nextCur;
+    rt.rtHost.hbSetCursor(nextCur)
+  } else ()
 }
 
 pub verified def rtPointerClick(rt: Runtime model msg, x: Float, y: Float): Void = {
-    rt.rtPointer <- vec2(x, y);
-    match hitTestUi(@rt.rtHits, x, y) {
-        None ->
-            if (strLen(@rt.rtFocusedInput) > 0) {
-                rt.rtFocusedInput <- "";
-                rt.rtInputHandler <- None;
-                rt.rtSubmitMsg <- None;
-                rt.rtDirty <- true;
-                rt.rtHost.hbBlurIme()
-            } else (),
-        Some(hb) -> match hb.phAction {
-            ActClick(actionMsg) -> {
-                if (strLen(@rt.rtFocusedInput) > 0) {
-                    rt.rtFocusedInput <- "";
-                    rt.rtInputHandler <- None;
-                    rt.rtSubmitMsg <- None;
-                    rt.rtHost.hbBlurIme()
-                } else ();
-                rtDispatch(rt, actionMsg)
-            },
-            ActFocusInput(inpId, curVal, r, padX, onInp, mSub) -> {
-                rt.rtFocusedInput <- inpId;
-                rt.rtInputHandler <- Some(onInp);
-                rt.rtSubmitMsg <- mSub;
-                rt.rtDirty <- true;
-                rt.rtHost.hbFocusIme(inpId, curVal, r.rx, r.ry, r.rw, r.rh, padX)
-            },
-            ActSwallow ->
-                if (strLen(@rt.rtFocusedInput) > 0) {
-                    rt.rtFocusedInput <- "";
-                    rt.rtInputHandler <- None;
-                    rt.rtSubmitMsg <- None;
-                    rt.rtDirty <- true;
-                    rt.rtHost.hbBlurIme()
-                } else (),
-        },
-    }
-}
-
-verified def applyScrollZoneDelta(rt: Runtime model msg, sz: PlacedScroll, deltaY: Float): Void = {
-    let prev = match mapGet(rt.rtScrollOffsets, sz.psId) {
-        Some(v) ->
-            if (sz.psStickyDefault && v >= scrollPinnedSentinel() - 10.0) sz.psMaxScroll
-            else minFloat(sz.psMaxScroll, v),
-        None -> if (sz.psStickyDefault) sz.psMaxScroll else 0.0,
-    };
-    let clamped = clampFloat(0.0, sz.psMaxScroll, prev + deltaY);
-    let stored =
-        if (sz.psStickyDefault && (sz.psMaxScroll <= 1.0 || (sz.psMaxScroll - clamped) <= 20.0))
-            scrollPinnedSentinel()
-        else clamped;
-    if (clamped != prev || (sz.psStickyDefault && stored == scrollPinnedSentinel() && prev < sz.psMaxScroll)) {
-        mapInsert(rt.rtScrollOffsets, sz.psId, stored);
-        rt.rtDirty <- true
-    } else ()
-}
-
-pub verified def rtIsPinnedBottom(rt: Runtime model msg, scrollId: String): Bool =
-    match mapGet(rt.rtScrollOffsets, scrollId) {
-        None -> true,
-        Some(v) -> v >= scrollPinnedSentinel() - 10.0,
-    }
-
-pub verified def rtScrollWheel(rt: Runtime model msg, x: Float, y: Float, deltaY: Float): Void =
-    match findScrollZoneAt(@rt.rtScrolls, x, y) {
-        Some(sz) -> applyScrollZoneDelta(rt, sz, deltaY),
-        None -> match findWheelZoneAt(@rt.rtWheels, x, y) {
-            Some(wz) -> rtDispatch(rt, wz.pwOnWheel(wz.pwRect, vec2(x, y), deltaY)),
-            None -> (),
-        },
-    }
-
-pub verified def rtPointerDrag(
-    rt: Runtime model msg,
-    startX: Float, startY: Float,
-    curX: Float, curY: Float,
-    dx: Float, dy: Float
-): Void =
-    match findScrollZoneAt(@rt.rtScrolls, startX, startY) {
-        Some(sz) -> applyScrollZoneDelta(rt, sz, 0.0 - dy),
-        None -> match findDragZoneAt(@rt.rtDrags, startX, startY) {
-            Some(dz) -> rtDispatch(rt, dz.pdOnDrag(dz.pdRect, vec2(curX, curY), vec2(dx, dy))),
-            None -> (),
-        },
-    }
-
-pub verified def rtTextInput(rt: Runtime model msg, inputId: String, newVal: String): Void =
-    if (@rt.rtFocusedInput == inputId) {
-        match @rt.rtInputHandler {
-            Some(onInp) -> rtDispatch(rt, onInp(newVal)),
-            None -> (),
-        }
-    } else ()
-
-pub verified def rtTextSubmit(rt: Runtime model msg, inputId: String): Void =
-    if (@rt.rtFocusedInput == inputId) {
-        match @rt.rtSubmitMsg {
-            Some(subMsg) -> rtDispatch(rt, subMsg),
-            None -> (),
-        }
-    } else ()
-
-pub verified def rtBlurInput(rt: Runtime model msg): Void =
-    if (strLen(@rt.rtFocusedInput) > 0) {
+  rt.rtPointer <- vec2(x, y);
+  match hitTestUi(@rt.rtHits, x, y) {
+    None ->
+      if (strLen(@rt.rtFocusedInput) > 0) {
         rt.rtFocusedInput <- "";
         rt.rtInputHandler <- None;
         rt.rtSubmitMsg <- None;
-        rt.rtDirty <- true
-    } else ()
+        rt.rtDirty <- true;
+        rt.rtHost.hbBlurIme()
+      } else (),
+    Some(hb) -> match hb.phAction {
+      ActClick(actionMsg) -> {
+        if (strLen(@rt.rtFocusedInput) > 0) {
+          rt.rtFocusedInput <- "";
+          rt.rtInputHandler <- None;
+          rt.rtSubmitMsg <- None;
+          rt.rtHost.hbBlurIme()
+        } else ();
+        rtDispatch(rt, actionMsg)
+      },
+      ActFocusInput(inpId, curVal, r, padX, onInp, mSub) -> {
+        rt.rtFocusedInput <- inpId;
+        rt.rtInputHandler <- Some(onInp);
+        rt.rtSubmitMsg <- mSub;
+        rt.rtDirty <- true;
+        rt.rtHost.hbFocusIme(inpId, curVal, r.rx, r.ry, r.rw, r.rh, padX)
+      },
+      ActSwallow ->
+        if (strLen(@rt.rtFocusedInput) > 0) {
+          rt.rtFocusedInput <- "";
+          rt.rtInputHandler <- None;
+          rt.rtSubmitMsg <- None;
+          rt.rtDirty <- true;
+          rt.rtHost.hbBlurIme()
+        } else (),
+    },
+  }
+}
+
+verified def applyScrollZoneDelta(rt: Runtime model msg, sz: PlacedScroll, deltaY: Float): Void = {
+  let prev = match mapGet(rt.rtScrollOffsets, sz.psId) {
+    Some(v) ->
+      if (sz.psStickyDefault && v >= scrollPinnedSentinel() - 10.0) sz.psMaxScroll
+      else minFloat(sz.psMaxScroll, v),
+    None -> if (sz.psStickyDefault) sz.psMaxScroll else 0.0,
+  };
+  let clamped = clampFloat(0.0, sz.psMaxScroll, prev + deltaY);
+  let stored =
+    if (sz.psStickyDefault && (sz.psMaxScroll <= 1.0 || (sz.psMaxScroll - clamped) <= 20.0))
+      scrollPinnedSentinel()
+    else clamped;
+  if (clamped != prev || (sz.psStickyDefault && stored == scrollPinnedSentinel() && prev < sz.psMaxScroll)) {
+    mapInsert(rt.rtScrollOffsets, sz.psId, stored);
+    rt.rtDirty <- true
+  } else ()
+}
+
+pub verified def rtIsPinnedBottom(rt: Runtime model msg, scrollId: String): Bool =
+  match mapGet(rt.rtScrollOffsets, scrollId) {
+    None -> true,
+    Some(v) -> v >= scrollPinnedSentinel() - 10.0,
+  }
+
+pub verified def rtScrollWheel(rt: Runtime model msg, x: Float, y: Float, deltaY: Float): Void =
+  match findScrollZoneAt(@rt.rtScrolls, x, y) {
+    Some(sz) -> applyScrollZoneDelta(rt, sz, deltaY),
+    None -> match findWheelZoneAt(@rt.rtWheels, x, y) {
+      Some(wz) -> rtDispatch(rt, wz.pwOnWheel(wz.pwRect, vec2(x, y), deltaY)),
+      None -> (),
+    },
+  }
+
+pub verified def rtPointerDrag(
+  rt: Runtime model msg,
+  startX: Float, startY: Float,
+  curX: Float, curY: Float,
+  dx: Float, dy: Float
+): Void =
+  match findScrollZoneAt(@rt.rtScrolls, startX, startY) {
+    Some(sz) -> applyScrollZoneDelta(rt, sz, 0.0 - dy),
+    None -> match findDragZoneAt(@rt.rtDrags, startX, startY) {
+      Some(dz) -> rtDispatch(rt, dz.pdOnDrag(dz.pdRect, vec2(curX, curY), vec2(dx, dy))),
+      None -> (),
+    },
+  }
+
+pub verified def rtTextInput(rt: Runtime model msg, inputId: String, newVal: String): Void =
+  if (@rt.rtFocusedInput == inputId) {
+    match @rt.rtInputHandler {
+      Some(onInp) -> rtDispatch(rt, onInp(newVal)),
+      None -> (),
+    }
+  } else ()
+
+pub verified def rtTextSubmit(rt: Runtime model msg, inputId: String): Void =
+  if (@rt.rtFocusedInput == inputId) {
+    match @rt.rtSubmitMsg {
+      Some(subMsg) -> rtDispatch(rt, subMsg),
+      None -> (),
+    }
+  } else ()
+
+pub verified def rtBlurInput(rt: Runtime model msg): Void =
+  if (strLen(@rt.rtFocusedInput) > 0) {
+    rt.rtFocusedInput <- "";
+    rt.rtInputHandler <- None;
+    rt.rtSubmitMsg <- None;
+    rt.rtDirty <- true
+  } else ()
 
 pub verified def rtKeyDown(rt: Runtime model msg, key: String): Void =
-    match rt.rtCfg.appOnKey {
-        Some(keyFn) -> match keyFn(key) {
-            Some(m) -> rtDispatch(rt, m),
-            None -> (),
-        },
-        None -> (),
-    }
+  match rt.rtCfg.appOnKey {
+    Some(keyFn) -> match keyFn(key) {
+      Some(m) -> rtDispatch(rt, m),
+      None -> (),
+    },
+    None -> (),
+  }

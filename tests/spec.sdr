@@ -15,760 +15,760 @@ use sys.proc.exit
 
 use std.vec.{vecNew, vecLen}
 use crema.gfx.{
-    Vec2, vec2, vDist, Rect, rect,
-    rgba, colorR, colorG, colorB, colorA, hexColor, lerpColor,
-    fontSans, fontMono, measureTextWidth, cachedMeasureTextWidth, truncateWithEllipsis,
-    measureWrappedParagraph, cachedMeasureWrappedParagraph,
-    wrapTextLines, wrapTextLinesWithWidth, cachedWrapTextLinesWithWidth, utf8DecodeAt, utf8Trim,
-    opClearBg, opRect, opPolygon, opText,
-    unpackLo32, unpackHi32,
-    DrawList, MkDrawList, drawListNew, dlClear, dlWordCount, dlStrCount, dlCmdCount, dlWordAt, dlFloatAt, dlStrAt,
-    dlRawWords, dlRawStrs, dlInternStr,
-    persistStrTableNew, persistStrTableApply,
-    drawClearBg, drawRect, drawEllipse, drawPolygon, drawPolygonXY, drawRibbon, drawText, AlignLeft, AlignCenter, absFloat
+  Vec2, vec2, vDist, Rect, rect,
+  rgba, colorR, colorG, colorB, colorA, hexColor, lerpColor,
+  fontSans, fontMono, measureTextWidth, cachedMeasureTextWidth, truncateWithEllipsis,
+  measureWrappedParagraph, cachedMeasureWrappedParagraph,
+  wrapTextLines, wrapTextLinesWithWidth, cachedWrapTextLinesWithWidth, utf8DecodeAt, utf8Trim,
+  opClearBg, opRect, opPolygon, opText,
+  unpackLo32, unpackHi32,
+  DrawList, MkDrawList, drawListNew, dlClear, dlWordCount, dlStrCount, dlCmdCount, dlWordAt, dlFloatAt, dlStrAt,
+  dlRawWords, dlRawStrs, dlInternStr,
+  persistStrTableNew, persistStrTableApply,
+  drawClearBg, drawRect, drawEllipse, drawPolygon, drawPolygonXY, drawRibbon, drawText, AlignLeft, AlignCenter, absFloat
 }
 use crema.ui.{
-    themeLight, themeDark,
-    wFixed, hFixed, wGrow, hGrow, fillSpace, pad, gap, alignX, alignY,
-    AlignStart, AlignMid, AlignEnd, AlignStretch,
-    Element, mapElement, box, row, wrapRow, col, scrollView, scrollViewSticky, spacer, textAligned, paragraph, button, interactive,
-    PlacedHitbox, MkPlacedHitbox, UiHitAction, ActClick, UiFrameCtx, MkUiFrameCtx,
-    measureElement, renderUiRoot, renderUiRootInto, hitTestUi, hitTestUiVec
+  themeLight, themeDark,
+  wFixed, hFixed, wGrow, hGrow, fillSpace, pad, gap, alignX, alignY,
+  AlignStart, AlignMid, AlignEnd, AlignStretch,
+  Element, mapElement, box, row, wrapRow, col, scrollView, scrollViewSticky, spacer, textAligned, paragraph, button, interactive,
+  PlacedHitbox, MkPlacedHitbox, UiHitAction, ActClick, UiFrameCtx, MkUiFrameCtx,
+  measureElement, renderUiRoot, renderUiRootInto, hitTestUi, hitTestUiVec
 }
 use crema.stage.{
-    cameraNew, cameraPan, cameraZoomBy, worldToScreen, screenToWorld,
-    EaseLinear, EaseOutQuad, kf, sampleFloatTrack,
-    hitStop, visualTimeWithHitStops,
-    solveTwoBoneIk, sampleCatmullRom, buildTaperedPolygon, drawCatmullTapered,
-    MkBurstConfig, spawnBurst2D, stepParticles2D
+  cameraNew, cameraPan, cameraZoomBy, worldToScreen, screenToWorld,
+  EaseLinear, EaseOutQuad, kf, sampleFloatTrack,
+  hitStop, visualTimeWithHitStops,
+  solveTwoBoneIk, sampleCatmullRom, buildTaperedPolygon, drawCatmullTapered,
+  MkBurstConfig, spawnBurst2D, stepParticles2D
 }
 use crema.app.{
-    Cmd, CmdNone, CmdEmit, CmdRedraw, cmdBatch, cmdPerform, cmdRedraw, headlessHost,
-    AppConfig, MkAppConfig, basicUiApp, realtimeGameApp, runtimeCreate, rtModel,
-    rtStepFrame, rtPointerClick, rtSetTickAutoDirty, rtMarkDirty
+  Cmd, CmdNone, CmdEmit, CmdRedraw, cmdBatch, cmdPerform, cmdRedraw, headlessHost,
+  AppConfig, MkAppConfig, basicUiApp, realtimeGameApp, runtimeCreate, rtModel,
+  rtStepFrame, rtPointerClick, rtSetTickAutoDirty, rtMarkDirty
 }
 
 def assertTrue(label: String, ok: Bool): Result Void String =
-    if (ok) Ok(()) else Err(label)
+  if (ok) Ok(()) else Err(label)
 
 def testGfxLayer(): Result Void String = {
-    let c = hexColor("#2563eb");
-    assertTrue("hexColor R", colorR(c) == 37)?;
-    assertTrue("hexColor G", colorG(c) == 99)?;
-    assertTrue("hexColor B", colorB(c) == 235)?;
-    assertTrue("hexColor A", colorA(c) == 255)?;
+  let c = hexColor("#2563eb");
+  assertTrue("hexColor R", colorR(c) == 37)?;
+  assertTrue("hexColor G", colorG(c) == 99)?;
+  assertTrue("hexColor B", colorB(c) == 235)?;
+  assertTrue("hexColor A", colorA(c) == 255)?;
 
-    let mid = lerpColor(rgba(0, 100, 200, 255), rgba(100, 200, 0, 55), 0.5);
-    assertTrue("lerpColor channels", colorR(mid) == 50 && colorG(mid) == 150 && colorB(mid) == 100 && colorA(mid) == 155)?;
+  let mid = lerpColor(rgba(0, 100, 200, 255), rgba(100, 200, 0, 55), 0.5);
+  assertTrue("lerpColor channels", colorR(mid) == 50 && colorG(mid) == 150 && colorB(mid) == 100 && colorA(mid) == 155)?;
 
-    let fn = fontSans(14.0, 500);
-    assertTrue("CJK wider than ASCII", measureTextWidth(fn, "布局") > measureTextWidth(fn, "ab"))?;
-    let wrapped = wrapTextLines(fn, 75.0, "声明式布局引擎自动计算中英文混排折行与裁剪边界");
-    assertTrue("CJK paragraph wraps into >= 4 lines", len(wrapped) >= 4)?;
+  let fn = fontSans(14.0, 500);
+  assertTrue("CJK wider than ASCII", measureTextWidth(fn, "布局") > measureTextWidth(fn, "ab"))?;
+  let wrapped = wrapTextLines(fn, 75.0, "声明式布局引擎自动计算中英文混排折行与裁剪边界");
+  assertTrue("CJK paragraph wraps into >= 4 lines", len(wrapped) >= 4)?;
 
-    let dl = drawListNew();
-    drawClearBg(dl, c, c, c);
-    drawRect(dl, rect(12.5, 24.0, 180.0, 42.0), 4.0, c, 0, 0.0);
-    drawPolygon(dl, [vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(5.0, 8.0)], c, 0, 0.0);
-    drawText(dl, 50.0, 30.0, fn, AlignCenter, c, "Crema");
+  let dl = drawListNew();
+  drawClearBg(dl, c, c, c);
+  drawRect(dl, rect(12.5, 24.0, 180.0, 42.0), 4.0, c, 0, 0.0);
+  drawPolygon(dl, [vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(5.0, 8.0)], c, 0, 0.0);
+  drawText(dl, 50.0, 30.0, fn, AlignCenter, c, "Crema");
 
-    assertTrue("DrawList command count == 4", dlCmdCount(dl) == 4)?;
-    assertTrue("DrawList string count == 1", dlStrCount(dl) == 1 && dlStrAt(dl, 0) == "Crema")?;
-    let h0 = dlWordAt(dl, 0);
-    assertTrue("op 0 is OP_CLEAR_BG with aux=0", unpackLo32(h0) == opClearBg() && unpackHi32(h0) == 0)?;
-    let h1 = dlWordAt(dl, 3);
-    assertTrue("op 1 is OP_RECT at x=12.5, w=180", unpackLo32(h1) == opRect() && dlFloatAt(dl, 4) == 12.5 && dlFloatAt(dl, 6) == 180.0)?;
-    let h2 = dlWordAt(dl, 14);
-    assertTrue("op 2 is OP_POLYGON with 3 vertices", unpackLo32(h2) == opPolygon() && unpackHi32(h2) == 3)?;
-    let h3 = dlWordAt(dl, 23);
-    assertTrue("op 3 is OP_TEXT strIdx=0", unpackLo32(h3) == opText() && unpackHi32(h3) == 0)?;
-    assertTrue("total word count == 28", dlWordCount(dl) == 28)?;
+  assertTrue("DrawList command count == 4", dlCmdCount(dl) == 4)?;
+  assertTrue("DrawList string count == 1", dlStrCount(dl) == 1 && dlStrAt(dl, 0) == "Crema")?;
+  let h0 = dlWordAt(dl, 0);
+  assertTrue("op 0 is OP_CLEAR_BG with aux=0", unpackLo32(h0) == opClearBg() && unpackHi32(h0) == 0)?;
+  let h1 = dlWordAt(dl, 3);
+  assertTrue("op 1 is OP_RECT at x=12.5, w=180", unpackLo32(h1) == opRect() && dlFloatAt(dl, 4) == 12.5 && dlFloatAt(dl, 6) == 180.0)?;
+  let h2 = dlWordAt(dl, 14);
+  assertTrue("op 2 is OP_POLYGON with 3 vertices", unpackLo32(h2) == opPolygon() && unpackHi32(h2) == 3)?;
+  let h3 = dlWordAt(dl, 23);
+  assertTrue("op 3 is OP_TEXT strIdx=0", unpackLo32(h3) == opText() && unpackHi32(h3) == 0)?;
+  assertTrue("total word count == 28", dlWordCount(dl) == 28)?;
 
-    dlClear(dl);
-    assertTrue("dlClear resets counts", dlWordCount(dl) == 0 && dlStrCount(dl) == 0 && dlCmdCount(dl) == 0)?;
+  dlClear(dl);
+  assertTrue("dlClear resets counts", dlWordCount(dl) == 0 && dlStrCount(dl) == 0 && dlCmdCount(dl) == 0)?;
 
-    // Boundary & contract regression checks (UTF-8, hexColor, zero/degenerate DrawList inputs)
-    assertTrue("hexColor short #abc", colorR(hexColor("#abc")) == 170 && colorG(hexColor("#abc")) == 187)?;
-    assertTrue("hexColor empty/invalid == 0", hexColor("") == 0 && hexColor("invalid") == 0)?;
-    let (cpNeg, nxtNeg) = utf8DecodeAt("abc", -1);
-    let (cpOob, nxtOob) = utf8DecodeAt("abc", 99);
-    assertTrue("utf8DecodeAt negative & OOB safe", cpNeg == 0 && nxtNeg == 0 && cpOob == 0 && nxtOob == 3)?;
-    assertTrue("utf8Trim whitespace & CJK space", utf8Trim("  \t　Crema\n ") == "Crema" && utf8Trim("   ") == "")?;
-    assertTrue("truncateWithEllipsis maxW<=0 -> empty", truncateWithEllipsis(fn, 0.0, "Hello") == "")?;
-    assertTrue("truncateWithEllipsis NaN budget -> abc...", truncateWithEllipsis(fn, 0.0 / 0.0, "abc") == "abc…")?;
-    assertTrue("truncateWithEllipsis NaN fontSize -> abc...", truncateWithEllipsis(fontSans(0.0 / 0.0, 500), 20.0, "abc") == "abc…")?;
-    assertTrue("wrapTextLines empty -> 1 empty line", len(wrapTextLines(fn, 100.0, "")) == 1)?;
-    // Astra P1 regression: 131,072-char wrapTextLines & truncateWithEllipsis in default dev mode
-    let bigBuf = bytesNew();
-    let bi = cell 0;
-    while (@bi < 131072) {
-        bytesPushStr(bigBuf, "a");
-        bi <- @bi + 1
-    };
-    let bigTxt = bytesToString(bigBuf);
-    let bigLines = wrapTextLines(fn, 10000000.0, bigTxt);
-    assertTrue("wrapTextLines(131072 ASCII) -> 1 line", len(bigLines) == 1)?;
-    assertTrue("truncateWithEllipsis(131072 ASCII) non-empty", strLen(truncateWithEllipsis(fn, 100.0, bigTxt)) > 0)?;
-    drawEllipse(dl, 0.0, 0.0, 0.0, 10.0, c, 0, 0.0);
-    drawPolygon(dl, [vec2(0.0, 0.0)], c, 0, 0.0);
-    assertTrue("degenerate ellipse & polygon emit 0 cmds", dlCmdCount(dl) == 0)?;
-    drawRibbon(dl, [(0.0, 0.0, 2.0), (10.0, 5.0, 4.0)], c, 0.8);
-    assertTrue("drawRibbon emits 1 cmd (9 words)", dlCmdCount(dl) == 1 && dlWordCount(dl) == 9)?;
-    dlClear(dl);
-    printLn("  [PASS] crema.gfx: RGBA algebra, CJK wrapping & 8-byte binary DrawList");
-    Ok(())
+  // Boundary & contract regression checks (UTF-8, hexColor, zero/degenerate DrawList inputs)
+  assertTrue("hexColor short #abc", colorR(hexColor("#abc")) == 170 && colorG(hexColor("#abc")) == 187)?;
+  assertTrue("hexColor empty/invalid == 0", hexColor("") == 0 && hexColor("invalid") == 0)?;
+  let (cpNeg, nxtNeg) = utf8DecodeAt("abc", -1);
+  let (cpOob, nxtOob) = utf8DecodeAt("abc", 99);
+  assertTrue("utf8DecodeAt negative & OOB safe", cpNeg == 0 && nxtNeg == 0 && cpOob == 0 && nxtOob == 3)?;
+  assertTrue("utf8Trim whitespace & CJK space", utf8Trim("  \t　Crema\n ") == "Crema" && utf8Trim("   ") == "")?;
+  assertTrue("truncateWithEllipsis maxW<=0 -> empty", truncateWithEllipsis(fn, 0.0, "Hello") == "")?;
+  assertTrue("truncateWithEllipsis NaN budget -> abc...", truncateWithEllipsis(fn, 0.0 / 0.0, "abc") == "abc…")?;
+  assertTrue("truncateWithEllipsis NaN fontSize -> abc...", truncateWithEllipsis(fontSans(0.0 / 0.0, 500), 20.0, "abc") == "abc…")?;
+  assertTrue("wrapTextLines empty -> 1 empty line", len(wrapTextLines(fn, 100.0, "")) == 1)?;
+  // Astra P1 regression: 131,072-char wrapTextLines & truncateWithEllipsis in default dev mode
+  let bigBuf = bytesNew();
+  let bi = cell 0;
+  while (@bi < 131072) {
+    bytesPushStr(bigBuf, "a");
+    bi <- @bi + 1
+  };
+  let bigTxt = bytesToString(bigBuf);
+  let bigLines = wrapTextLines(fn, 10000000.0, bigTxt);
+  assertTrue("wrapTextLines(131072 ASCII) -> 1 line", len(bigLines) == 1)?;
+  assertTrue("truncateWithEllipsis(131072 ASCII) non-empty", strLen(truncateWithEllipsis(fn, 100.0, bigTxt)) > 0)?;
+  drawEllipse(dl, 0.0, 0.0, 0.0, 10.0, c, 0, 0.0);
+  drawPolygon(dl, [vec2(0.0, 0.0)], c, 0, 0.0);
+  assertTrue("degenerate ellipse & polygon emit 0 cmds", dlCmdCount(dl) == 0)?;
+  drawRibbon(dl, [(0.0, 0.0, 2.0), (10.0, 5.0, 4.0)], c, 0.8);
+  assertTrue("drawRibbon emits 1 cmd (9 words)", dlCmdCount(dl) == 1 && dlWordCount(dl) == 9)?;
+  dlClear(dl);
+  printLn("  [PASS] crema.gfx: RGBA algebra, CJK wrapping & 8-byte binary DrawList");
+  Ok(())
 }
 
 data SubMsg { SubClicked(Int) }
 data RootMsg { WrappedSub(SubMsg), TopClicked }
 
 def testUiLayoutAndFunctor(): Result Void String = {
-    let th = themeLight();
-    let thDark = themeDark();
-    assertTrue("light vs dark themes differ", th.thBgTop != thDark.thBgTop && th.thInk != thDark.thInk)?;
+  let th = themeLight();
+  let thDark = themeDark();
+  assertTrue("light vs dark themes differ", th.thBgTop != thDark.thBgTop && th.thInk != thDark.thInk)?;
 
-    // 800px wide row, pad 10 (innerW = 780), gap 20:
-    // Fixed + Grow(1) + Grow(2)
-    let subView: Element SubMsg = row([wGrow(1.0), hFixed(40.0)], [
-        button(th, "sub-btn", "Child", Some(SubClicked(7)))
-    ]);
-    let tree: Element RootMsg = row([wFixed(800.0), hFixed(120.0), pad(10.0), gap(20.0)], [
-        button(th, "left-fixed", "Fixed", Some(TopClicked)),
-        mapElement(WrappedSub, subView),
-        scrollView("test-scroll", [wGrow(2.0), hFixed(80.0)],
-            col([wGrow(1.0), gap(10.0)], [
-                button(th, "vis-btn", "Visible", Some(TopClicked)),
-                paragraph(fontSans(14.0, 400), 20.0, th.thInk, "Line 1\nLine 2\nLine 3\nLine 4\nLine 5"),
-                button(th, "clipped-btn", "Clipped Button", Some(TopClicked))
-            ])
-        )
-    ]);
+  // 800px wide row, pad 10 (innerW = 780), gap 20:
+  // Fixed + Grow(1) + Grow(2)
+  let subView: Element SubMsg = row([wGrow(1.0), hFixed(40.0)], [
+    button(th, "sub-btn", "Child", Some(SubClicked(7)))
+  ]);
+  let tree: Element RootMsg = row([wFixed(800.0), hFixed(120.0), pad(10.0), gap(20.0)], [
+    button(th, "left-fixed", "Fixed", Some(TopClicked)),
+    mapElement(WrappedSub, subView),
+    scrollView("test-scroll", [wGrow(2.0), hFixed(80.0)],
+      col([wGrow(1.0), gap(10.0)], [
+        button(th, "vis-btn", "Visible", Some(TopClicked)),
+        paragraph(fontSans(14.0, 400), 20.0, th.thInk, "Line 1\nLine 2\nLine 3\nLine 4\nLine 5"),
+        button(th, "clipped-btn", "Clipped Button", Some(TopClicked))
+      ])
+    )
+  ]);
 
-    let (mw, mh) = measureElement(tree, 800.0, 120.0);
-    assertTrue("root measured 800x120", mw == 800.0 && mh == 120.0)?;
+  let (mw, mh) = measureElement(tree, 800.0, 120.0);
+  assertTrue("root measured 800x120", mw == 800.0 && mh == 120.0)?;
 
-    let dl = drawListNew();
-    let fctx = MkUiFrameCtx {
-        ufTheme: th,
-        ufViewport: rect(0.0, 0.0, 800.0, 120.0),
-        ufPointer: vec2(0.0, 0.0),
-        ufPointerDown: false,
-        ufHoveredKey: "",
-        ufFocusedInput: "",
-        ufScrolls: mapNew(),
-    };
-    let out = renderUiRoot(tree, fctx, dl);
-    assertTrue("recorded 1 scroll zone with positive maxScroll", len(out.urScrolls) == 1)?;
+  let dl = drawListNew();
+  let fctx = MkUiFrameCtx {
+    ufTheme: th,
+    ufViewport: rect(0.0, 0.0, 800.0, 120.0),
+    ufPointer: vec2(0.0, 0.0),
+    ufPointerDown: false,
+    ufHoveredKey: "",
+    ufFocusedInput: "",
+    ufScrolls: mapNew(),
+  };
+  let out = renderUiRoot(tree, fctx, dl);
+  assertTrue("recorded 1 scroll zone with positive maxScroll", len(out.urScrolls) == 1)?;
 
-    // Click inside mapped child button -> produces WrappedSub(SubClicked(7))!
-    let hitSub = hitTestUi(out.urHits, 130.0, 26.0);
-    let subOk = match hitSub {
-        Some(hb) -> match hb.phAction {
-            ActClick(WrappedSub(SubClicked(7))) -> true,
-            _ -> false,
+  // Click inside mapped child button -> produces WrappedSub(SubClicked(7))!
+  let hitSub = hitTestUi(out.urHits, 130.0, 26.0);
+  let subOk = match hitSub {
+    Some(hb) -> match hb.phAction {
+      ActClick(WrappedSub(SubClicked(7))) -> true,
+      _ -> false,
+    },
+    None -> false,
+  };
+  assertTrue("mapElement routes child button hitbox to WrappedSub(SubClicked(7))", subOk)?;
+
+  // Off-viewport button inside ScrollView (below y=90) must be clipped from hitboxes!
+  let hasClippedBtn = {
+    let cur = cell out.urHits;
+    let found = cell false;
+    while (match @cur { Nil -> false, _ -> true }) {
+      match @cur {
+        Cons(hb, r) -> {
+          if (hb.phKey == "clipped-btn") found <- true else ();
+          cur <- r
         },
-        None -> false,
+        Nil -> (),
+      }
     };
-    assertTrue("mapElement routes child button hitbox to WrappedSub(SubClicked(7))", subOk)?;
+    @found
+  };
+  assertTrue("scrolled-out child button is clipped from hit testing", !hasClippedBtn)?;
 
-    // Off-viewport button inside ScrollView (below y=90) must be clipped from hitboxes!
-    let hasClippedBtn = {
-        let cur = cell out.urHits;
-        let found = cell false;
-        while (match @cur { Nil -> false, _ -> true }) {
-            match @cur {
-                Cons(hb, r) -> {
-                    if (hb.phKey == "clipped-btn") found <- true else ();
-                    cur <- r
-                },
-                Nil -> (),
-            }
-        };
-        @found
-    };
-    assertTrue("scrolled-out child button is clipped from hit testing", !hasClippedBtn)?;
-
-    // Flow-wrap `wrapRow` wraps chips onto multiple rows when exceeding available width
-    let wrappedChips: Element RootMsg = wrapRow([wFixed(180.0), gap(8.0)], 6.0, [
-        button(th, "chip-1", "Flexbox", Some(TopClicked)),
-        button(th, "chip-2", "Viewport", Some(TopClicked)),
-        button(th, "chip-3", "ScrollClip", Some(TopClicked))
-    ]);
-    let (_, wrapH) = measureElement(wrappedChips, 180.0, 400.0);
-    assertTrue("wrapRow wraps 3 wide chips across >= 2 lines", wrapH > 68.0)?;
-    printLn("  [PASS] crema.ui: Flexbox Grow/Fixed/WrapRow layout, ScrollView hitbox clipping & mapElement");
-    Ok(())
+  // Flow-wrap `wrapRow` wraps chips onto multiple rows when exceeding available width
+  let wrappedChips: Element RootMsg = wrapRow([wFixed(180.0), gap(8.0)], 6.0, [
+    button(th, "chip-1", "Flexbox", Some(TopClicked)),
+    button(th, "chip-2", "Viewport", Some(TopClicked)),
+    button(th, "chip-3", "ScrollClip", Some(TopClicked))
+  ]);
+  let (_, wrapH) = measureElement(wrappedChips, 180.0, 400.0);
+  assertTrue("wrapRow wraps 3 wide chips across >= 2 lines", wrapH > 68.0)?;
+  printLn("  [PASS] crema.ui: Flexbox Grow/Fixed/WrapRow layout, ScrollView hitbox clipping & mapElement");
+  Ok(())
 }
 
 def findHitRect(hits: List (PlacedHitbox msg), key: String): Option Rect = {
-    let cur = cell hits;
-    let found: Cell (Option Rect) = cell None;
-    while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
-            Cons(hb, r) -> {
-                if (hb.phKey == key) {
-                    found <- Some(hb.phRect);
-                    cur <- Nil
-                } else cur <- r
-            },
-            Nil -> (),
-        }
-    };
-    @found
+  let cur = cell hits;
+  let found: Cell (Option Rect) = cell None;
+  while (match @cur { Nil -> false, _ -> true }) {
+    match @cur {
+      Cons(hb, r) -> {
+        if (hb.phKey == key) {
+          found <- Some(hb.phRect);
+          cur <- Nil
+        } else cur <- r
+      },
+      Nil -> (),
+    }
+  };
+  @found
 }
 
 def testWrapRowAlignmentAndRowOverflow(): Result Void String = {
-    let th = themeLight();
-    let mkCtx = () -> MkUiFrameCtx {
-        ufTheme: th,
-        ufViewport: rect(0.0, 0.0, 240.0, 300.0),
-        ufPointer: vec2(0.0, 0.0),
-        ufPointerDown: false,
-        ufHoveredKey: "",
-        ufFocusedInput: "",
-        ufScrolls: mapNew(),
-    };
+  let th = themeLight();
+  let mkCtx = () -> MkUiFrameCtx {
+    ufTheme: th,
+    ufViewport: rect(0.0, 0.0, 240.0, 300.0),
+    ufPointer: vec2(0.0, 0.0),
+    ufPointerDown: false,
+    ufHoveredKey: "",
+    ufFocusedInput: "",
+    ufScrolls: mapNew(),
+  };
 
-    // 1. ElWrapRow with alignX(AlignMid): each line must be centered independently inside 180px
-    let midWrap: Element RootMsg = col([fillSpace()], [wrapRow([wFixed(180.0), gap(8.0), alignX(AlignMid)], 6.0, [
-        button(th, "chip-1", "TagA", Some(TopClicked)),
-        button(th, "chip-2", "TagB", Some(TopClicked)),
-        button(th, "chip-3", "WideChipTag", Some(TopClicked))
-    ])]);
-    let outMid = renderUiRoot(midWrap, mkCtx(), drawListNew());
-    let midOk = match (findHitRect(outMid.urHits, "chip-1"), findHitRect(outMid.urHits, "chip-2"), findHitRect(outMid.urHits, "chip-3")) {
-        (Some(r1), Some(r2), Some(r3)) ->
-            r1.rx > 1.0 &&
-            absFloat((r1.rx + r1.rw + 8.0) - r2.rx) < 0.5 &&
-            absFloat(((r1.rx + r2.rx + r2.rw) * 0.5) - 90.0) < 1.0 &&
-            r3.ry > r1.ry + r1.rh &&
-            r3.rx > 1.0 &&
-            absFloat((r3.rx + r3.rw * 0.5) - 90.0) < 1.0,
-        _ -> false,
-    };
-    assertTrue("ElWrapRow alignX(AlignMid) centers each wrapped line", midOk)?;
+  // 1. ElWrapRow with alignX(AlignMid): each line must be centered independently inside 180px
+  let midWrap: Element RootMsg = col([fillSpace()], [wrapRow([wFixed(180.0), gap(8.0), alignX(AlignMid)], 6.0, [
+    button(th, "chip-1", "TagA", Some(TopClicked)),
+    button(th, "chip-2", "TagB", Some(TopClicked)),
+    button(th, "chip-3", "WideChipTag", Some(TopClicked))
+  ])]);
+  let outMid = renderUiRoot(midWrap, mkCtx(), drawListNew());
+  let midOk = match (findHitRect(outMid.urHits, "chip-1"), findHitRect(outMid.urHits, "chip-2"), findHitRect(outMid.urHits, "chip-3")) {
+    (Some(r1), Some(r2), Some(r3)) ->
+      r1.rx > 1.0 &&
+      absFloat((r1.rx + r1.rw + 8.0) - r2.rx) < 0.5 &&
+      absFloat(((r1.rx + r2.rx + r2.rw) * 0.5) - 90.0) < 1.0 &&
+      r3.ry > r1.ry + r1.rh &&
+      r3.rx > 1.0 &&
+      absFloat((r3.rx + r3.rw * 0.5) - 90.0) < 1.0,
+    _ -> false,
+  };
+  assertTrue("ElWrapRow alignX(AlignMid) centers each wrapped line", midOk)?;
 
-    // 2. ElWrapRow with alignX(AlignEnd): each line's rightmost chip must touch x = 180.0
-    let endWrap: Element RootMsg = col([fillSpace()], [wrapRow([wFixed(180.0), gap(8.0), alignX(AlignEnd)], 6.0, [
-        button(th, "chip-1", "TagA", Some(TopClicked)),
-        button(th, "chip-2", "TagB", Some(TopClicked)),
-        button(th, "chip-3", "WideChipTag", Some(TopClicked))
-    ])]);
-    let outEnd = renderUiRoot(endWrap, mkCtx(), drawListNew());
-    let endOk = match (findHitRect(outEnd.urHits, "chip-2"), findHitRect(outEnd.urHits, "chip-3")) {
-        (Some(r2), Some(r3)) ->
-            absFloat((r2.rx + r2.rw) - 180.0) < 1.0 &&
-            absFloat((r3.rx + r3.rw) - 180.0) < 1.0,
-        _ -> false,
-    };
-    assertTrue("ElWrapRow alignX(AlignEnd) right-aligns each wrapped line", endOk)?;
+  // 2. ElWrapRow with alignX(AlignEnd): each line's rightmost chip must touch x = 180.0
+  let endWrap: Element RootMsg = col([fillSpace()], [wrapRow([wFixed(180.0), gap(8.0), alignX(AlignEnd)], 6.0, [
+    button(th, "chip-1", "TagA", Some(TopClicked)),
+    button(th, "chip-2", "TagB", Some(TopClicked)),
+    button(th, "chip-3", "WideChipTag", Some(TopClicked))
+  ])]);
+  let outEnd = renderUiRoot(endWrap, mkCtx(), drawListNew());
+  let endOk = match (findHitRect(outEnd.urHits, "chip-2"), findHitRect(outEnd.urHits, "chip-3")) {
+    (Some(r2), Some(r3)) ->
+      absFloat((r2.rx + r2.rw) - 180.0) < 1.0 &&
+      absFloat((r3.rx + r3.rw) - 180.0) < 1.0,
+    _ -> false,
+  };
+  assertTrue("ElWrapRow alignX(AlignEnd) right-aligns each wrapped line", endOk)?;
 
-    // 3. ElRow overflow shrink protection: long non-grow text + right-side fixed tag in 200px row
-    let overflowRow: Element RootMsg = col([fillSpace()], [row([wFixed(200.0), gap(8.0), alignY(AlignMid)], [
-        textAligned(fontSans(14.0, 400), AlignLeft, th.thInk, "This is a very long title string that would overflow 200px without shrink protection"),
-        box([wFixed(60.0), hFixed(24.0)], button(th, "tag-btn", "Tag", Some(TopClicked)))
-    ])]);
-    let outRow = renderUiRoot(overflowRow, mkCtx(), drawListNew());
-    let rowOk = match findHitRect(outRow.urHits, "tag-btn") {
-        Some(tagRect) ->
-            tagRect.rx + tagRect.rw <= 200.01 &&
-            tagRect.rw > 20.0 &&
-            tagRect.rx >= 139.9,
-        None -> false,
-    };
-    assertTrue("ElRow shrinks overflowing non-grow text so right-side fixed tag stays inside bounds", rowOk)?;
+  // 3. ElRow overflow shrink protection: long non-grow text + right-side fixed tag in 200px row
+  let overflowRow: Element RootMsg = col([fillSpace()], [row([wFixed(200.0), gap(8.0), alignY(AlignMid)], [
+    textAligned(fontSans(14.0, 400), AlignLeft, th.thInk, "This is a very long title string that would overflow 200px without shrink protection"),
+    box([wFixed(60.0), hFixed(24.0)], button(th, "tag-btn", "Tag", Some(TopClicked)))
+  ])]);
+  let outRow = renderUiRoot(overflowRow, mkCtx(), drawListNew());
+  let rowOk = match findHitRect(outRow.urHits, "tag-btn") {
+    Some(tagRect) ->
+      tagRect.rx + tagRect.rw <= 200.01 &&
+      tagRect.rw > 20.0 &&
+      tagRect.rx >= 139.9,
+    None -> false,
+  };
+  assertTrue("ElRow shrinks overflowing non-grow text so right-side fixed tag stays inside bounds", rowOk)?;
 
-    // 4. ElRow 3-tier priority: SizeFit button must NOT be crushed alongside long ElText
-    let fitBtn = button(th, "ok-btn", "Confirm", Some(TopClicked));
-    let (fitBtnW, _) = measureElement(fitBtn, 200.0, 100.0);
-    let rowWithFitBtn: Element RootMsg = col([fillSpace()], [row([wFixed(200.0), gap(8.0), alignY(AlignMid)], [
-        textAligned(fontSans(14.0, 400), AlignLeft, th.thInk, "Very long title text that must yield space to the SizeFit action button"),
-        fitBtn
-    ])]);
-    let outFitBtn = renderUiRoot(rowWithFitBtn, mkCtx(), drawListNew());
-    let fitBtnOk = match findHitRect(outFitBtn.urHits, "ok-btn") {
-        Some(br) -> br.rx + br.rw <= 200.01 && br.rw >= fitBtnW - 0.5,
-        None -> false,
-    };
-    assertTrue("ElRow protects SizeFit button from being crushed by overflowing ElText", fitBtnOk)?;
+  // 4. ElRow 3-tier priority: SizeFit button must NOT be crushed alongside long ElText
+  let fitBtn = button(th, "ok-btn", "Confirm", Some(TopClicked));
+  let (fitBtnW, _) = measureElement(fitBtn, 200.0, 100.0);
+  let rowWithFitBtn: Element RootMsg = col([fillSpace()], [row([wFixed(200.0), gap(8.0), alignY(AlignMid)], [
+    textAligned(fontSans(14.0, 400), AlignLeft, th.thInk, "Very long title text that must yield space to the SizeFit action button"),
+    fitBtn
+  ])]);
+  let outFitBtn = renderUiRoot(rowWithFitBtn, mkCtx(), drawListNew());
+  let fitBtnOk = match findHitRect(outFitBtn.urHits, "ok-btn") {
+    Some(br) -> br.rx + br.rw <= 200.01 && br.rw >= fitBtnW - 0.5,
+    None -> false,
+  };
+  assertTrue("ElRow protects SizeFit button from being crushed by overflowing ElText", fitBtnOk)?;
 
-    // 5. ElRow cw == 0 ElText must NOT emit "..." OP_TEXT
-    let zeroTextDl = drawListNew();
-    let zeroTextRow: Element RootMsg = col([fillSpace()], [row([wFixed(60.0), gap(8.0)], [
-        textAligned(fontSans(14.0, 400), AlignLeft, th.thInk, "ShouldNotDrawEllipsis"),
-        box([wFixed(60.0), hFixed(24.0)], button(th, "full-btn", "Full", Some(TopClicked)))
-    ])]);
-    let _ = renderUiRoot(zeroTextRow, mkCtx(), zeroTextDl);
-    // Expected DrawList cmds: OP_CLEAR_BG(1) + button rect(1) + button text "Full"(1) = 3 (no extra OP_TEXT "...")
-    assertTrue("ElRow cw==0 ElText emits no ellipsis OP_TEXT", dlStrCount(zeroTextDl) == 1 && dlStrAt(zeroTextDl, 0) == "Full")?;
+  // 5. ElRow cw == 0 ElText must NOT emit "..." OP_TEXT
+  let zeroTextDl = drawListNew();
+  let zeroTextRow: Element RootMsg = col([fillSpace()], [row([wFixed(60.0), gap(8.0)], [
+    textAligned(fontSans(14.0, 400), AlignLeft, th.thInk, "ShouldNotDrawEllipsis"),
+    box([wFixed(60.0), hFixed(24.0)], button(th, "full-btn", "Full", Some(TopClicked)))
+  ])]);
+  let _ = renderUiRoot(zeroTextRow, mkCtx(), zeroTextDl);
+  // Expected DrawList cmds: OP_CLEAR_BG(1) + button rect(1) + button text "Full"(1) = 3 (no extra OP_TEXT "...")
+  assertTrue("ElRow cw==0 ElText emits no ellipsis OP_TEXT", dlStrCount(zeroTextDl) == 1 && dlStrAt(zeroTextDl, 0) == "Full")?;
 
-    // 6. ElParagraph shrunk in ElRow re-measures height for wrapped lines
-    let paraRow: Element RootMsg = col([fillSpace()], [row([wFixed(200.0), gap(8.0)], [
-        paragraph(fontSans(14.0, 400), 20.0, th.thInk, "Alpha Beta Gamma Delta Epsilon Zeta"),
-        box([wFixed(90.0), hFixed(24.0)], button(th, "p-tag", "Tag", Some(TopClicked)))
-    ])]);
-    let (_, paraRowH) = measureElement(paraRow, 200.0, 200.0);
-    assertTrue("ElRow re-measures shrunk ElParagraph wrapped height (>= 40px)", paraRowH >= 40.0)?;
+  // 6. ElParagraph shrunk in ElRow re-measures height for wrapped lines
+  let paraRow: Element RootMsg = col([fillSpace()], [row([wFixed(200.0), gap(8.0)], [
+    paragraph(fontSans(14.0, 400), 20.0, th.thInk, "Alpha Beta Gamma Delta Epsilon Zeta"),
+    box([wFixed(90.0), hFixed(24.0)], button(th, "p-tag", "Tag", Some(TopClicked)))
+  ])]);
+  let (_, paraRowH) = measureElement(paraRow, 200.0, 200.0);
+  assertTrue("ElRow re-measures shrunk ElParagraph wrapped height (>= 40px)", paraRowH >= 40.0)?;
 
-    // 7. ElWrapRow with leading zero-width spacer(0.0, 20.0) & AlignEnd
-    let spacerWrap: Element RootMsg = col([fillSpace()], [wrapRow([wFixed(180.0), gap(8.0), alignX(AlignEnd)], 6.0, [
-        spacer(0.0, 20.0),
-        button(th, "sp-chip", "TagA", Some(TopClicked))
-    ])]);
-    let outSpacerWrap = renderUiRoot(spacerWrap, mkCtx(), drawListNew());
-    let spOk = match findHitRect(outSpacerWrap.urHits, "sp-chip") {
-        Some(sr) -> absFloat((sr.rx + sr.rw) - 180.0) < 1.0,
-        None -> false,
-    };
-    assertTrue("ElWrapRow leading zero-width spacer still aligns trailing chip to x=180", spOk)?;
+  // 7. ElWrapRow with leading zero-width spacer(0.0, 20.0) & AlignEnd
+  let spacerWrap: Element RootMsg = col([fillSpace()], [wrapRow([wFixed(180.0), gap(8.0), alignX(AlignEnd)], 6.0, [
+    spacer(0.0, 20.0),
+    button(th, "sp-chip", "TagA", Some(TopClicked))
+  ])]);
+  let outSpacerWrap = renderUiRoot(spacerWrap, mkCtx(), drawListNew());
+  let spOk = match findHitRect(outSpacerWrap.urHits, "sp-chip") {
+    Some(sr) -> absFloat((sr.rx + sr.rw) - 180.0) < 1.0,
+    None -> false,
+  };
+  assertTrue("ElWrapRow leading zero-width spacer still aligns trailing chip to x=180", spOk)?;
 
-    // 8. ElBox(ElParagraph) in ElRow: measureElement must use rowShrinkTier (tier=0) and wrap >= 3 lines
-    let boxParaRow: Element RootMsg = col([fillSpace()], [row([wFixed(200.0), gap(8.0)], [
-        box([], paragraph(fontSans(14.0, 400), 20.0, th.thInk, "Alpha Beta Gamma Delta Epsilon Zeta")),
-        button(th, "c-btn", "ConfirmButton", Some(TopClicked))
-    ])]);
-    let (_, boxParaH) = measureElement(boxParaRow, 200.0, 200.0);
-    assertTrue("ElRow measures shrunk ElBox(ElParagraph) to >= 3 wrapped lines (>= 60px)", boxParaH >= 60.0)?;
+  // 8. ElBox(ElParagraph) in ElRow: measureElement must use rowShrinkTier (tier=0) and wrap >= 3 lines
+  let boxParaRow: Element RootMsg = col([fillSpace()], [row([wFixed(200.0), gap(8.0)], [
+    box([], paragraph(fontSans(14.0, 400), 20.0, th.thInk, "Alpha Beta Gamma Delta Epsilon Zeta")),
+    button(th, "c-btn", "ConfirmButton", Some(TopClicked))
+  ])]);
+  let (_, boxParaH) = measureElement(boxParaRow, 200.0, 200.0);
+  assertTrue("ElRow measures shrunk ElBox(ElParagraph) to >= 3 wrapped lines (>= 60px)", boxParaH >= 60.0)?;
 
-    // 9. 3-tier shrink priority: overflowing adaptive ElCol (tier=1) must NOT crush wFixed(64.0) (tier=2)
-    let colVsFixedRow: Element RootMsg = col([fillSpace()], [row([wFixed(220.0), gap(8.0)], [
-        col([gap(2.0)], [
-            button(th, "l1", "VeryLongAdaptiveLabelOne", None),
-            button(th, "l2", "VeryLongAdaptiveLabelTwo", None)
-        ]),
-        box([wFixed(64.0), hFixed(28.0)], button(th, "buy-btn", "Buy", Some(TopClicked)))
-    ])]);
-    let outColVsFixed = renderUiRoot(colVsFixedRow, mkCtx(), drawListNew());
-    let buyOk = match findHitRect(outColVsFixed.urHits, "buy-btn") {
-        Some(br) -> br.rx >= 220.0 - 64.0 - 0.1 && br.rx + br.rw <= 220.01,
-        None -> false,
-    };
-    assertTrue("ElRow protects wFixed(64.0) (tier=2) from overflowing adaptive ElCol (tier=1)", buyOk)?;
+  // 9. 3-tier shrink priority: overflowing adaptive ElCol (tier=1) must NOT crush wFixed(64.0) (tier=2)
+  let colVsFixedRow: Element RootMsg = col([fillSpace()], [row([wFixed(220.0), gap(8.0)], [
+    col([gap(2.0)], [
+      button(th, "l1", "VeryLongAdaptiveLabelOne", None),
+      button(th, "l2", "VeryLongAdaptiveLabelTwo", None)
+    ]),
+    box([wFixed(64.0), hFixed(28.0)], button(th, "buy-btn", "Buy", Some(TopClicked)))
+  ])]);
+  let outColVsFixed = renderUiRoot(colVsFixedRow, mkCtx(), drawListNew());
+  let buyOk = match findHitRect(outColVsFixed.urHits, "buy-btn") {
+    Some(br) -> br.rx >= 220.0 - 64.0 - 0.1 && br.rx + br.rw <= 220.01,
+    None -> false,
+  };
+  assertTrue("ElRow protects wFixed(64.0) (tier=2) from overflowing adaptive ElCol (tier=1)", buyOk)?;
 
-    // 10. wrapTextLinesWithWidth matches wrapTextLines line count and width <= maxW
-    let samplePara = "少侠在洛阳城北听见一阵急促马蹄声，风吹过竹林。";
-    let wFont = fontSans(14.0, 400);
-    let plainLines = wrapTextLines(wFont, 120.0, samplePara);
-    let (withWLines, maxLW) = wrapTextLinesWithWidth(wFont, 120.0, samplePara);
-    assertTrue("wrapTextLinesWithWidth matches wrapTextLines count", len(plainLines) == len(withWLines))?;
-    assertTrue("wrapTextLinesWithWidth reports positive maxLineW within kinsoku bound", maxLW > 0.0 && maxLW <= 120.0 + wFont.fsSize + 0.01)?;
+  // 10. wrapTextLinesWithWidth matches wrapTextLines line count and width <= maxW
+  let samplePara = "少侠在洛阳城北听见一阵急促马蹄声，风吹过竹林。";
+  let wFont = fontSans(14.0, 400);
+  let plainLines = wrapTextLines(wFont, 120.0, samplePara);
+  let (withWLines, maxLW) = wrapTextLinesWithWidth(wFont, 120.0, samplePara);
+  assertTrue("wrapTextLinesWithWidth matches wrapTextLines count", len(plainLines) == len(withWLines))?;
+  assertTrue("wrapTextLinesWithWidth reports positive maxLineW within kinsoku bound", maxLW > 0.0 && maxLW <= 120.0 + wFont.fsSize + 0.01)?;
 
-    // 11. ElCol inside ElScroll skips offscreen children beyond viewport clip
-    let svDl = drawListNew();
-    let svView: Element RootMsg = col([fillSpace()], [scrollView("log-sv", [wFixed(200.0), hFixed(50.0)], col([gap(4.0)], [
-        paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line01"),
-        paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line02"),
-        paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line03"),
-        paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line04"),
-        paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line05"),
-        paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line06"),
-        paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line07"),
-        paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line08")
-    ]))]);
-    let _ = renderUiRoot(svView, mkCtx(), svDl);
-    assertTrue("ElCol in ElScroll culls offscreen paragraphs (< 8 strings emitted)", dlStrCount(svDl) > 0 && dlStrCount(svDl) < 6)?;
+  // 11. ElCol inside ElScroll skips offscreen children beyond viewport clip
+  let svDl = drawListNew();
+  let svView: Element RootMsg = col([fillSpace()], [scrollView("log-sv", [wFixed(200.0), hFixed(50.0)], col([gap(4.0)], [
+    paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line01"),
+    paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line02"),
+    paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line03"),
+    paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line04"),
+    paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line05"),
+    paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line06"),
+    paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line07"),
+    paragraph(fontSans(13.0, 400), 18.0, th.thInk, "Line08")
+  ]))]);
+  let _ = renderUiRoot(svView, mkCtx(), svDl);
+  assertTrue("ElCol in ElScroll culls offscreen paragraphs (< 8 strings emitted)", dlStrCount(svDl) > 0 && dlStrCount(svDl) < 6)?;
 
-    // 12. hitTestUi returns last (top-most) overlapping hitbox
-    let hitsDup = [
-        MkPlacedHitbox { phRect: rect(0.0, 0.0, 50.0, 50.0), phKey: "back", phCursor: "default", phAction: ActClick(TopClicked) },
-        MkPlacedHitbox { phRect: rect(0.0, 0.0, 50.0, 50.0), phKey: "front", phCursor: "pointer", phAction: ActClick(TopClicked) }
-    ];
-    let topHitOk = match hitTestUi(hitsDup, 10.0, 10.0) {
-        Some(h) -> h.phKey == "front",
-        None -> false,
-    };
-    assertTrue("hitTestUi returns last overlapping hitbox", topHitOk)?;
+  // 12. hitTestUi returns last (top-most) overlapping hitbox
+  let hitsDup = [
+    MkPlacedHitbox { phRect: rect(0.0, 0.0, 50.0, 50.0), phKey: "back", phCursor: "default", phAction: ActClick(TopClicked) },
+    MkPlacedHitbox { phRect: rect(0.0, 0.0, 50.0, 50.0), phKey: "front", phCursor: "pointer", phAction: ActClick(TopClicked) }
+  ];
+  let topHitOk = match hitTestUi(hitsDup, 10.0, 10.0) {
+    Some(h) -> h.phKey == "front",
+    None -> false,
+  };
+  assertTrue("hitTestUi returns last overlapping hitbox", topHitOk)?;
 
-    printLn("  [PASS] crema.ui: ElWrapRow AlignMid/AlignEnd & ElRow overflow shrink protection");
-    Ok(())
+  printLn("  [PASS] crema.ui: ElWrapRow AlignMid/AlignEnd & ElRow overflow shrink protection");
+  Ok(())
 }
 
 def testStageLayer(): Result Void String = {
-    let vp = rect(20.0, 30.0, 960.0, 540.0);
-    let cam = cameraZoomBy(cameraPan(cameraNew(0.0, 0.0, 1.0), 45.0, -30.0), 1.35);
-    let wPt = vec2(-128.5, 74.25);
-    let sPt = worldToScreen(cam, vp, wPt, false);
-    let back = screenToWorld(cam, vp, sPt, false);
-    assertTrue("Camera2D world<->screen round-trip < 1e-6", vDist(wPt, back) < 0.000001)?;
+  let vp = rect(20.0, 30.0, 960.0, 540.0);
+  let cam = cameraZoomBy(cameraPan(cameraNew(0.0, 0.0, 1.0), 45.0, -30.0), 1.35);
+  let wPt = vec2(-128.5, 74.25);
+  let sPt = worldToScreen(cam, vp, wPt, false);
+  let back = screenToWorld(cam, vp, sPt, false);
+  assertTrue("Camera2D world<->screen round-trip < 1e-6", vDist(wPt, back) < 0.000001)?;
 
-    // Hit-stop window [100ms .. +60ms] freezes visual time at 100ms, then shifts by -60ms
-    let (vtMid, frozenMid) = visualTimeWithHitStops([hitStop(100.0, 60.0)], 135.0);
-    let (vtAfter, frozenAfter) = visualTimeWithHitStops([hitStop(100.0, 60.0)], 200.0);
-    assertTrue("HitStop freezes inside window", frozenMid && absFloat(vtMid - 100.0) < 0.0001)?;
-    assertTrue("HitStop shifts cleanly after window", !frozenAfter && absFloat(vtAfter - 140.0) < 0.0001)?;
+  // Hit-stop window [100ms .. +60ms] freezes visual time at 100ms, then shifts by -60ms
+  let (vtMid, frozenMid) = visualTimeWithHitStops([hitStop(100.0, 60.0)], 135.0);
+  let (vtAfter, frozenAfter) = visualTimeWithHitStops([hitStop(100.0, 60.0)], 200.0);
+  assertTrue("HitStop freezes inside window", frozenMid && absFloat(vtMid - 100.0) < 0.0001)?;
+  assertTrue("HitStop shifts cleanly after window", !frozenAfter && absFloat(vtAfter - 140.0) < 0.0001)?;
 
-    // Keyframe track interpolation
-    let trk = [kf(0.0, 10.0, EaseLinear), kf(100.0, 30.0, EaseLinear), kf(200.0, 110.0, EaseOutQuad)];
-    assertTrue("Keyframe midpoint", absFloat(sampleFloatTrack(trk, 50.0, 0.0) - 20.0) < 0.0001)?;
+  // Keyframe track interpolation
+  let trk = [kf(0.0, 10.0, EaseLinear), kf(100.0, 30.0, EaseLinear), kf(200.0, 110.0, EaseOutQuad)];
+  assertTrue("Keyframe midpoint", absFloat(sampleFloatTrack(trk, 50.0, 0.0) - 20.0) < 0.0001)?;
 
-    // 2-Bone Analytic IK exact contact (< 1e-5) for reachable target
-    let origin = vec2(10.0, -20.0);
-    let target = vec2(78.0, 14.0);
-    let (joint, endPt) = solveTwoBoneIk(origin, target, 45.0, 50.0, 1.0);
-    assertTrue("2-Bone IK upper bone length == 45", absFloat(vDist(origin, joint) - 45.0) < 0.0001)?;
-    assertTrue("2-Bone IK lower bone length == 50", absFloat(vDist(joint, endPt) - 50.0) < 0.0001)?;
-    assertTrue("2-Bone IK end effector lands on target (< 1e-5)", vDist(endPt, target) < 0.00001)?;
+  // 2-Bone Analytic IK exact contact (< 1e-5) for reachable target
+  let origin = vec2(10.0, -20.0);
+  let target = vec2(78.0, 14.0);
+  let (joint, endPt) = solveTwoBoneIk(origin, target, 45.0, 50.0, 1.0);
+  assertTrue("2-Bone IK upper bone length == 45", absFloat(vDist(origin, joint) - 45.0) < 0.0001)?;
+  assertTrue("2-Bone IK lower bone length == 50", absFloat(vDist(joint, endPt) - 50.0) < 0.0001)?;
+  assertTrue("2-Bone IK end effector lands on target (< 1e-5)", vDist(endPt, target) < 0.00001)?;
 
-    // Curves & particles
-    let spline = sampleCatmullRom([vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4);
-    assertTrue("Catmull-Rom subdivides 3 segments * 4 + 1 == 13 pts", len(spline) == 13)?;
-    assertTrue("Catmull-Rom <= 2 pts returns unchanged", len(sampleCatmullRom([vec2(0.0, 0.0), vec2(1.0, 1.0)], 4)) == 2)?;
-    let bigSpline = sampleCatmullRom([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 0.0)], 1048577);
-    let spCur = cell bigSpline;
-    let spCnt = cell 0;
-    while (match @spCur { Nil -> false, _ -> true }) {
-        spCnt <- @spCnt + 1;
-        match @spCur { Cons(_, r) -> spCur <- r, Nil -> () }
-    };
-    assertTrue("Catmull-Rom 3 pts subdiv=1048577 -> 2097155 pts", @spCnt == 2097155)?;
-    assertTrue("buildTaperedPolygon < 2 pts -> Nil", len(buildTaperedPolygon([vec2(0.0, 0.0)], 2.0, 1.0)) == 0)?;
-    assertTrue("buildTaperedPolygon 3 pts -> 6 vertices", len(buildTaperedPolygon([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 5.0)], 4.0, 1.0)) == 6)?;
+  // Curves & particles
+  let spline = sampleCatmullRom([vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4);
+  assertTrue("Catmull-Rom subdivides 3 segments * 4 + 1 == 13 pts", len(spline) == 13)?;
+  assertTrue("Catmull-Rom <= 2 pts returns unchanged", len(sampleCatmullRom([vec2(0.0, 0.0), vec2(1.0, 1.0)], 4)) == 2)?;
+  let bigSpline = sampleCatmullRom([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 0.0)], 1048577);
+  let spCur = cell bigSpline;
+  let spCnt = cell 0;
+  while (match @spCur { Nil -> false, _ -> true }) {
+    spCnt <- @spCnt + 1;
+    match @spCur { Cons(_, r) -> spCur <- r, Nil -> () }
+  };
+  assertTrue("Catmull-Rom 3 pts subdiv=1048577 -> 2097155 pts", @spCnt == 2097155)?;
+  assertTrue("buildTaperedPolygon < 2 pts -> Nil", len(buildTaperedPolygon([vec2(0.0, 0.0)], 2.0, 1.0)) == 0)?;
+  assertTrue("buildTaperedPolygon 3 pts -> 6 vertices", len(buildTaperedPolygon([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(20.0, 5.0)], 4.0, 1.0)) == 6)?;
 
-    let burst = spawnBurst2D(MkBurstConfig {
-        bcOrigin: vec2(0.0, 0.0), bcCount: 16, bcBaseAngleRad: 0.0, bcSpreadRad: 1.0,
-        bcMinSpeed: 50.0, bcMaxSpeed: 100.0, bcMinRadius: 2.0, bcMaxRadius: 4.0,
-        bcLifeSec: 0.4, bcDrag: 1.0, bcGravity: 100.0, bcColor: hexColor("#2563eb"), bcSeed: 7,
-    });
-    assertTrue("spawnBurst2D count == 16", len(burst) == 16)?;
-    let decayed = stepParticles2D(stepParticles2D(stepParticles2D(stepParticles2D(stepParticles2D(stepParticles2D(burst, 0.1), 0.1), 0.1), 0.1), 0.1), 0.1);
-    assertTrue("particles expire cleanly after lifetime", len(decayed) == 0)?;
-    printLn("  [PASS] crema.stage: Camera2D inverse, Hit-Stop clock, 2-Bone IK (< 1e-5) & particles");
-    Ok(())
+  let burst = spawnBurst2D(MkBurstConfig {
+    bcOrigin: vec2(0.0, 0.0), bcCount: 16, bcBaseAngleRad: 0.0, bcSpreadRad: 1.0,
+    bcMinSpeed: 50.0, bcMaxSpeed: 100.0, bcMinRadius: 2.0, bcMaxRadius: 4.0,
+    bcLifeSec: 0.4, bcDrag: 1.0, bcGravity: 100.0, bcColor: hexColor("#2563eb"), bcSeed: 7,
+  });
+  assertTrue("spawnBurst2D count == 16", len(burst) == 16)?;
+  let decayed = stepParticles2D(stepParticles2D(stepParticles2D(stepParticles2D(stepParticles2D(stepParticles2D(burst, 0.1), 0.1), 0.1), 0.1), 0.1), 0.1);
+  assertTrue("particles expire cleanly after lifetime", len(decayed) == 0)?;
+  printLn("  [PASS] crema.stage: Camera2D inverse, Hit-Stop clock, 2-Bone IK (< 1e-5) & particles");
+  Ok(())
 }
 
 data CounterAppMsg {
-    Bump(Int),
-    DoubleBump,
+  Bump(Int),
+  DoubleBump,
 }
 
 def testDirtyDrivenAppRuntime(): Result Void String = {
-    let th = themeLight();
-    let effectHits = cell 0;
-    let cfg = basicUiApp(
-        th,
-        (_vp) -> (10, CmdNone),
-        (m, count) -> match m {
-            Bump(d) -> (count + d, CmdNone),
-            DoubleBump -> (count, cmdBatch([
-                CmdEmit(Bump(3)),
-                CmdEmit(Bump(4)),
-                cmdPerform(() -> effectHits <- @effectHits + 1),
-            ])),
-        },
-        (_vp, count) -> col([fillSpace(), pad(20.0)], [
-            button(th, "btn-double", "Count=" + intToStr(count), Some(DoubleBump))
-        ])
-    );
+  let th = themeLight();
+  let effectHits = cell 0;
+  let cfg = basicUiApp(
+    th,
+    (_vp) -> (10, CmdNone),
+    (m, count) -> match m {
+      Bump(d) -> (count + d, CmdNone),
+      DoubleBump -> (count, cmdBatch([
+        CmdEmit(Bump(3)),
+        CmdEmit(Bump(4)),
+        cmdPerform(() -> effectHits <- @effectHits + 1),
+      ])),
+    },
+    (_vp, count) -> col([fillSpace(), pad(20.0)], [
+      button(th, "btn-double", "Count=" + intToStr(count), Some(DoubleBump))
+    ])
+  );
 
-    let rt = runtimeCreate(cfg, 640.0, 480.0, headlessHost());
-    let rendered1 = rtStepFrame(rt, 16.6, 640.0, 480.0);
-    assertTrue("Frame 1 renders initial dirty state", rendered1)?;
+  let rt = runtimeCreate(cfg, 640.0, 480.0, headlessHost());
+  let rendered1 = rtStepFrame(rt, 16.6, 640.0, 480.0);
+  assertTrue("Frame 1 renders initial dirty state", rendered1)?;
 
-    // Idle frame in pure-UI mode (`appTick: None`) skips layout & rendering completely!
-    let rendered2 = rtStepFrame(rt, 16.6, 640.0, 480.0);
-    assertTrue("Frame 2 skips work when idle (0% idle redraw)", !rendered2)?;
+  // Idle frame in pure-UI mode (`appTick: None`) skips layout & rendering completely!
+  let rendered2 = rtStepFrame(rt, 16.6, 640.0, 480.0);
+  assertTrue("Frame 2 skips work when idle (0% idle redraw)", !rendered2)?;
 
-    // Click button at (45, 35) -> triggers DoubleBump -> CmdBatch([Bump(3), Bump(4), CmdPerform]) -> model == 17!
-    rtPointerClick(rt, 45.0, 35.0);
-    assertTrue("Click dispatched CmdBatch -> model == 17", rtModel(rt) == 17)?;
-    assertTrue("CmdPerform ran custom side effect once", @effectHits == 1)?;
+  // Click button at (45, 35) -> triggers DoubleBump -> CmdBatch([Bump(3), Bump(4), CmdPerform]) -> model == 17!
+  rtPointerClick(rt, 45.0, 35.0);
+  assertTrue("Click dispatched CmdBatch -> model == 17", rtModel(rt) == 17)?;
+  assertTrue("CmdPerform ran custom side effect once", @effectHits == 1)?;
 
-    let rendered3 = rtStepFrame(rt, 16.6, 640.0, 480.0);
-    assertTrue("Frame 3 redraws after state mutation", rendered3)?;
-    let rendered4 = rtStepFrame(rt, 16.6, 640.0, 480.0);
-    assertTrue("Frame 4 returns to idle zero-redraw state", !rendered4)?;
+  let rendered3 = rtStepFrame(rt, 16.6, 640.0, 480.0);
+  assertTrue("Frame 3 redraws after state mutation", rendered3)?;
+  let rendered4 = rtStepFrame(rt, 16.6, 640.0, 480.0);
+  assertTrue("Frame 4 returns to idle zero-redraw state", !rendered4)?;
 
-    printLn("  [PASS] crema.app: dirty-driven zero-idle TEA loop, hit-dispatch, CmdBatch & CmdPerform");
-    Ok(())
+  printLn("  [PASS] crema.app: dirty-driven zero-idle TEA loop, hit-dispatch, CmdBatch & CmdPerform");
+  Ok(())
 }
 
 def testDefaultRealtimeAppRuntime(): Result Void String = {
-    let th = themeLight();
-    let cfg: AppConfig Int CounterAppMsg = realtimeGameApp(
-        th,
-        (_vp) -> (0, CmdNone),
-        (_m: CounterAppMsg, c: Int) -> (c, CmdNone),
-        (_dt: Float, _vp: Rect, c: Int) -> (c, CmdNone),
-        (_vp, c) -> col([fillSpace()], [button(th, "b", intToStr(c), None)])
-    );
-    let rtDefault = runtimeCreate(cfg, 320.0, 240.0, headlessHost());
-    assertTrue("realtimeGameApp frame 1 renders", rtStepFrame(rtDefault, 16.6, 320.0, 240.0))?;
-    assertTrue("realtimeGameApp frame 2 still redraws by default", rtStepFrame(rtDefault, 16.6, 320.0, 240.0))?;
-    Ok(())
+  let th = themeLight();
+  let cfg: AppConfig Int CounterAppMsg = realtimeGameApp(
+    th,
+    (_vp) -> (0, CmdNone),
+    (_m: CounterAppMsg, c: Int) -> (c, CmdNone),
+    (_dt: Float, _vp: Rect, c: Int) -> (c, CmdNone),
+    (_vp, c) -> col([fillSpace()], [button(th, "b", intToStr(c), None)])
+  );
+  let rtDefault = runtimeCreate(cfg, 320.0, 240.0, headlessHost());
+  assertTrue("realtimeGameApp frame 1 renders", rtStepFrame(rtDefault, 16.6, 320.0, 240.0))?;
+  assertTrue("realtimeGameApp frame 2 still redraws by default", rtStepFrame(rtDefault, 16.6, 320.0, 240.0))?;
+  Ok(())
 }
 
 def testIdleTickOptInRuntime(): Result Void String = {
-    let th = themeLight();
-    let tickCount = cell 0;
-    let wantRedraw = cell false;
-    let cfg: AppConfig Int CounterAppMsg = realtimeGameApp(
-        th,
-        (_vp) -> (0, CmdNone),
-        (_m: CounterAppMsg, c: Int) -> (c, CmdNone),
-        (_dt: Float, _vp: Rect, count: Int) -> {
-            tickCount <- @tickCount + 1;
-            if (@wantRedraw) {
-                wantRedraw <- false;
-                (count + 1, cmdRedraw())
-            } else (count, CmdNone)
-        },
-        (_vp, c) -> col([fillSpace()], [button(th, "b", intToStr(c), None)])
-    );
+  let th = themeLight();
+  let tickCount = cell 0;
+  let wantRedraw = cell false;
+  let cfg: AppConfig Int CounterAppMsg = realtimeGameApp(
+    th,
+    (_vp) -> (0, CmdNone),
+    (_m: CounterAppMsg, c: Int) -> (c, CmdNone),
+    (_dt: Float, _vp: Rect, count: Int) -> {
+      tickCount <- @tickCount + 1;
+      if (@wantRedraw) {
+        wantRedraw <- false;
+        (count + 1, cmdRedraw())
+      } else (count, CmdNone)
+    },
+    (_vp, c) -> col([fillSpace()], [button(th, "b", intToStr(c), None)])
+  );
 
-    tickCount <- 0;
-    let rt = runtimeCreate(cfg, 320.0, 240.0, headlessHost());
-    rtSetTickAutoDirty(rt, false);
-    assertTrue("Idle-tick frame 1 renders initial dirty state", rtStepFrame(rt, 16.6, 320.0, 240.0))?;
-    assertTrue("Idle-tick frame 2 skips redraw when idle", !rtStepFrame(rt, 16.6, 320.0, 240.0))?;
-    assertTrue("tickFn still ran on idle frame", @tickCount == 2)?;
+  tickCount <- 0;
+  let rt = runtimeCreate(cfg, 320.0, 240.0, headlessHost());
+  rtSetTickAutoDirty(rt, false);
+  assertTrue("Idle-tick frame 1 renders initial dirty state", rtStepFrame(rt, 16.6, 320.0, 240.0))?;
+  assertTrue("Idle-tick frame 2 skips redraw when idle", !rtStepFrame(rt, 16.6, 320.0, 240.0))?;
+  assertTrue("tickFn still ran on idle frame", @tickCount == 2)?;
 
-    wantRedraw <- true;
-    assertTrue("Idle-tick frame 3 redraws when tick emits CmdRedraw", rtStepFrame(rt, 16.6, 320.0, 240.0))?;
-    assertTrue("Model updated on CmdRedraw tick", rtModel(rt) == 1)?;
-    assertTrue("Idle-tick frame 4 returns to 0% idle redraw", !rtStepFrame(rt, 16.6, 320.0, 240.0))?;
+  wantRedraw <- true;
+  assertTrue("Idle-tick frame 3 redraws when tick emits CmdRedraw", rtStepFrame(rt, 16.6, 320.0, 240.0))?;
+  assertTrue("Model updated on CmdRedraw tick", rtModel(rt) == 1)?;
+  assertTrue("Idle-tick frame 4 returns to 0% idle redraw", !rtStepFrame(rt, 16.6, 320.0, 240.0))?;
 
-    rtMarkDirty(rt);
-    assertTrue("Idle-tick frame 5 redraws after explicit rtMarkDirty", rtStepFrame(rt, 16.6, 320.0, 240.0))?;
+  rtMarkDirty(rt);
+  assertTrue("Idle-tick frame 5 redraws after explicit rtMarkDirty", rtStepFrame(rt, 16.6, 320.0, 240.0))?;
 
-    printLn("  [PASS] crema.app: opt-in idle tick skips redundant redraws & supports CmdRedraw / rtMarkDirty");
-    Ok(())
+  printLn("  [PASS] crema.app: opt-in idle tick skips redundant redraws & supports CmdRedraw / rtMarkDirty");
+  Ok(())
 }
 
 def testPerfUpgradesAndParity(): Result Void String = {
-    let fnSans = fontSans(14.0, 500);
-    let fnMono = fontMono(13.0, 400);
+  let fnSans = fontSans(14.0, 500);
+  let fnMono = fontMono(13.0, 400);
 
-    // 1. measureWrappedParagraph & cached* exact parity with wrapTextLinesWithWidth
-    let samples = [
-        "",
-        "Hello Crema 0.6.0!",
-        "声明式布局引擎自动计算中英文混排折行与裁剪边界，包含标点。",
-        "Line1\nLine2\n第三行测试，继续折行！\n",
-        "NarrowCheckWWWWWWWWWWWW"
-    ];
-    let cur = cell samples;
-    while (match @cur { Nil -> false, _ -> true }) {
-        match @cur {
-            Cons(s, r) -> {
-                let (lines, mw) = wrapTextLinesWithWidth(fnSans, 110.0, s);
-                let (mc, mmw) = measureWrappedParagraph(fnSans, 110.0, s);
-                let (cmc, cmmw) = cachedMeasureWrappedParagraph(fnSans, 110.0, s);
-                let (clines, cmw) = cachedWrapTextLinesWithWidth(fnSans, 110.0, s);
-                assertTrue("measureWrappedParagraph lineCount parity", mc == len(lines) && cmc == mc)?;
-                assertTrue("measureWrappedParagraph maxLineW parity", absFloat(mmw - mw) < 0.0001 && absFloat(cmmw - mw) < 0.0001)?;
-                assertTrue("cachedWrapTextLinesWithWidth parity", len(clines) == len(lines) && absFloat(cmw - mw) < 0.0001)?;
-                let w1 = measureTextWidth(fnMono, s);
-                let w2 = cachedMeasureTextWidth(fnMono, s);
-                let w3 = cachedMeasureTextWidth(fnMono, s);
-                assertTrue("cachedMeasureTextWidth parity", absFloat(w1 - w2) < 0.0001 && absFloat(w2 - w3) < 0.0001)?;
-                cur <- r
-            },
-            Nil -> (),
-        }
-    };
-    // NaN/Inf font size bypasses cache cleanly (including empty string!)
-    let nanW = cachedMeasureTextWidth(fontSans(0.0 / 0.0, 400), "abc");
-    let nanEmpty = cachedMeasureTextWidth(fontSans(0.0 / 0.0, 400), "");
-    assertTrue("cachedMeasureTextWidth NaN stays NaN (incl empty)", !(nanW == nanW) && !(nanEmpty == nanEmpty))?;
+  // 1. measureWrappedParagraph & cached* exact parity with wrapTextLinesWithWidth
+  let samples = [
+    "",
+    "Hello Crema 0.6.0!",
+    "声明式布局引擎自动计算中英文混排折行与裁剪边界，包含标点。",
+    "Line1\nLine2\n第三行测试，继续折行！\n",
+    "NarrowCheckWWWWWWWWWWWW"
+  ];
+  let cur = cell samples;
+  while (match @cur { Nil -> false, _ -> true }) {
+    match @cur {
+      Cons(s, r) -> {
+        let (lines, mw) = wrapTextLinesWithWidth(fnSans, 110.0, s);
+        let (mc, mmw) = measureWrappedParagraph(fnSans, 110.0, s);
+        let (cmc, cmmw) = cachedMeasureWrappedParagraph(fnSans, 110.0, s);
+        let (clines, cmw) = cachedWrapTextLinesWithWidth(fnSans, 110.0, s);
+        assertTrue("measureWrappedParagraph lineCount parity", mc == len(lines) && cmc == mc)?;
+        assertTrue("measureWrappedParagraph maxLineW parity", absFloat(mmw - mw) < 0.0001 && absFloat(cmmw - mw) < 0.0001)?;
+        assertTrue("cachedWrapTextLinesWithWidth parity", len(clines) == len(lines) && absFloat(cmw - mw) < 0.0001)?;
+        let w1 = measureTextWidth(fnMono, s);
+        let w2 = cachedMeasureTextWidth(fnMono, s);
+        let w3 = cachedMeasureTextWidth(fnMono, s);
+        assertTrue("cachedMeasureTextWidth parity", absFloat(w1 - w2) < 0.0001 && absFloat(w2 - w3) < 0.0001)?;
+        cur <- r
+      },
+      Nil -> (),
+    }
+  };
+  // NaN/Inf font size bypasses cache cleanly (including empty string!)
+  let nanW = cachedMeasureTextWidth(fontSans(0.0 / 0.0, 400), "abc");
+  let nanEmpty = cachedMeasureTextWidth(fontSans(0.0 / 0.0, 400), "");
+  assertTrue("cachedMeasureTextWidth NaN stays NaN (incl empty)", !(nanW == nanW) && !(nanEmpty == nanEmpty))?;
 
-    // 2. MkDrawList 5-field compatibility & dlRawStrs external mutation safety
-    let manualDl = MkDrawList {
-        dlWords: cell arrayNewZeroed(64),
-        dlWordLen: cell 0,
-        dlStrs: cell arrayNew(16, ""),
-        dlStrLen: cell 0,
-        dlCmds: cell 0,
-    };
-    let idxA0 = dlInternStr(manualDl, "A");
-    arraySet(dlRawStrs(manualDl), 0, "B");
-    let idxA1 = dlInternStr(manualDl, "A");
-    assertTrue("dlInternStr respects external dlRawStrs mutation", idxA0 == 0 && idxA1 == 1 && dlStrAt(manualDl, 1) == "A")?;
+  // 2. MkDrawList 5-field compatibility & dlRawStrs external mutation safety
+  let manualDl = MkDrawList {
+    dlWords: cell arrayNewZeroed(64),
+    dlWordLen: cell 0,
+    dlStrs: cell arrayNew(16, ""),
+    dlStrLen: cell 0,
+    dlCmds: cell 0,
+  };
+  let idxA0 = dlInternStr(manualDl, "A");
+  arraySet(dlRawStrs(manualDl), 0, "B");
+  let idxA1 = dlInternStr(manualDl, "A");
+  assertTrue("dlInternStr respects external dlRawStrs mutation", idxA0 == 0 && idxA1 == 1 && dlStrAt(manualDl, 1) == "A")?;
 
-    // 3. Per-host PersistStrTable (opt-in negative strCount delta encoding, non-mutating)
-    let ptbl = persistStrTableNew();
-    let dl = drawListNew();
-    drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Alpha");
-    drawText(dl, 0.0, 20.0, fnSans, AlignLeft, 0x111111FF, "Beta");
-    drawText(dl, 0.0, 40.0, fnSans, AlignLeft, 0x111111FF, "Alpha"); // dedup!
-    assertTrue("dlInternStr deduplicates repeated strings", dlStrCount(dl) == 2)?;
-    let (outW1, arr1, sc1) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
-    // Frame 1: reset=1, delta=2 => code = (2<<1)|1 = 5 => sc1 = -6
-    assertTrue("frame 1 persistent delta encodes reset+2 (-6)", sc1 == -6 && arrayGet(arr1, 0) == "Alpha" && arrayGet(arr1, 1) == "Beta" && unpackHi32(arrayGet(outW1, 0)) == 0)?;
+  // 3. Per-host PersistStrTable (opt-in negative strCount delta encoding, non-mutating)
+  let ptbl = persistStrTableNew();
+  let dl = drawListNew();
+  drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Alpha");
+  drawText(dl, 0.0, 20.0, fnSans, AlignLeft, 0x111111FF, "Beta");
+  drawText(dl, 0.0, 40.0, fnSans, AlignLeft, 0x111111FF, "Alpha"); // dedup!
+  assertTrue("dlInternStr deduplicates repeated strings", dlStrCount(dl) == 2)?;
+  let (outW1, arr1, sc1) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
+  // Frame 1: reset=1, delta=2 => code = (2<<1)|1 = 5 => sc1 = -6
+  assertTrue("frame 1 persistent delta encodes reset+2 (-6)", sc1 == -6 && arrayGet(arr1, 0) == "Alpha" && arrayGet(arr1, 1) == "Beta" && unpackHi32(arrayGet(outW1, 0)) == 0)?;
 
-    // Frame 2: same strings in reversed order => reset=0, delta=0 => sc2 = -1, outWords remapped while dl stays untouched!
-    dlClear(dl);
-    drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Beta");
-    drawText(dl, 0.0, 20.0, fnSans, AlignLeft, 0x111111FF, "Alpha");
-    let (outW2, _, sc2) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
-    assertTrue("steady frame persistent delta encodes 0 new strings (-1)", sc2 == -1)?;
-    assertTrue("steady frame outWords remapped to persistent slots", unpackHi32(arrayGet(outW2, 0)) == 1 && unpackHi32(arrayGet(outW2, 5)) == 0)?;
-    assertTrue("original DrawList remains readable and unmutated after persistStrTableApply",
-        unpackHi32(dlWordAt(dl, 0)) == 0 && dlStrAt(dl, unpackHi32(dlWordAt(dl, 0))) == "Beta" &&
-        unpackHi32(dlWordAt(dl, 5)) == 1 && dlStrAt(dl, unpackHi32(dlWordAt(dl, 5))) == "Alpha")?;
+  // Frame 2: same strings in reversed order => reset=0, delta=0 => sc2 = -1, outWords remapped while dl stays untouched!
+  dlClear(dl);
+  drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Beta");
+  drawText(dl, 0.0, 20.0, fnSans, AlignLeft, 0x111111FF, "Alpha");
+  let (outW2, _, sc2) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
+  assertTrue("steady frame persistent delta encodes 0 new strings (-1)", sc2 == -1)?;
+  assertTrue("steady frame outWords remapped to persistent slots", unpackHi32(arrayGet(outW2, 0)) == 1 && unpackHi32(arrayGet(outW2, 5)) == 0)?;
+  assertTrue("original DrawList remains readable and unmutated after persistStrTableApply",
+    unpackHi32(dlWordAt(dl, 0)) == 0 && dlStrAt(dl, unpackHi32(dlWordAt(dl, 0))) == "Beta" &&
+    unpackHi32(dlWordAt(dl, 5)) == 1 && dlStrAt(dl, unpackHi32(dlWordAt(dl, 5))) == "Alpha")?;
 
-    // Frame 3: 1 new string => reset=0, delta=1 => code = 2 => sc3 = -3, original dl still readable!
-    dlClear(dl);
-    drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Gamma");
-    let (outW3, arr3, sc3) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
-    assertTrue("incremental frame persistent delta encodes +1 (-3)", sc3 == -3 && arrayGet(arr3, 0) == "Gamma" && unpackHi32(arrayGet(outW3, 0)) == 2)?;
-    assertTrue("original DrawList frame 3 keeps local index 0 -> Gamma", unpackHi32(dlWordAt(dl, 0)) == 0 && dlStrAt(dl, 0) == "Gamma")?;
+  // Frame 3: 1 new string => reset=0, delta=1 => code = 2 => sc3 = -3, original dl still readable!
+  dlClear(dl);
+  drawText(dl, 0.0, 0.0, fnSans, AlignLeft, 0x111111FF, "Gamma");
+  let (outW3, arr3, sc3) = persistStrTableApply(ptbl, dlRawWords(dl), dlWordCount(dl), dlRawStrs(dl), dlStrCount(dl));
+  assertTrue("incremental frame persistent delta encodes +1 (-3)", sc3 == -3 && arrayGet(arr3, 0) == "Gamma" && unpackHi32(arrayGet(outW3, 0)) == 2)?;
+  assertTrue("original DrawList frame 3 keeps local index 0 -> Gamma", unpackHi32(dlWordAt(dl, 0)) == 0 && dlStrAt(dl, 0) == "Gamma")?;
 
-    // 4. drawPolygonXY & drawCatmullTapered (opaque convex strip quads, translucent & stroked single polygon, min subdivs=2 parity)
-    let dlPoly = drawListNew();
-    let xs = arrayNew(3, 0.0);
-    let ys = arrayNew(3, 0.0);
-    arraySet(xs, 0, 1.0); arraySet(ys, 0, 2.0);
-    arraySet(xs, 1, 11.0); arraySet(ys, 1, 4.0);
-    arraySet(xs, 2, 6.0); arraySet(ys, 2, 12.0);
-    drawPolygonXY(dlPoly, xs, ys, 3, 0xFF0000FF, 0, 0.0);
-    assertTrue("drawPolygonXY emits 3-vert OP_POLYGON", dlCmdCount(dlPoly) == 1 && unpackLo32(dlWordAt(dlPoly, 0)) == opPolygon() && unpackHi32(dlWordAt(dlPoly, 0)) == 3 && dlFloatAt(dlPoly, 3) == 1.0 && dlFloatAt(dlPoly, 8) == 12.0)?;
+  // 4. drawPolygonXY & drawCatmullTapered (opaque convex strip quads, translucent & stroked single polygon, min subdivs=2 parity)
+  let dlPoly = drawListNew();
+  let xs = arrayNew(3, 0.0);
+  let ys = arrayNew(3, 0.0);
+  arraySet(xs, 0, 1.0); arraySet(ys, 0, 2.0);
+  arraySet(xs, 1, 11.0); arraySet(ys, 1, 4.0);
+  arraySet(xs, 2, 6.0); arraySet(ys, 2, 12.0);
+  drawPolygonXY(dlPoly, xs, ys, 3, 0xFF0000FF, 0, 0.0);
+  assertTrue("drawPolygonXY emits 3-vert OP_POLYGON", dlCmdCount(dlPoly) == 1 && unpackLo32(dlWordAt(dlPoly, 0)) == opPolygon() && unpackHi32(dlWordAt(dlPoly, 0)) == 3 && dlFloatAt(dlPoly, 3) == 1.0 && dlFloatAt(dlPoly, 8) == 12.0)?;
 
-    let dlCatFill = drawListNew();
-    drawCatmullTapered(dlCatFill, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4, 6.0, 1.0, 0x2563EBFF, 0, 0.0);
-    // 13 centerline pts -> 12 convex 4-vert strip quads
-    assertTrue("drawCatmullTapered opaque fill-only emits 12 convex quads", dlCmdCount(dlCatFill) == 12 && unpackHi32(dlWordAt(dlCatFill, 0)) == 4)?;
+  let dlCatFill = drawListNew();
+  drawCatmullTapered(dlCatFill, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4, 6.0, 1.0, 0x2563EBFF, 0, 0.0);
+  // 13 centerline pts -> 12 convex 4-vert strip quads
+  assertTrue("drawCatmullTapered opaque fill-only emits 12 convex quads", dlCmdCount(dlCatFill) == 12 && unpackHi32(dlWordAt(dlCatFill, 0)) == 4)?;
 
-    let dlCatAlpha = drawListNew();
-    drawCatmullTapered(dlCatAlpha, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 1, 6.0, 1.0, 0x2563EB80, 0, 0.0);
-    // subdivsPerSeg=1 clamps to 2 (matching sampleCatmullRom) -> 3*2+1 = 7 pts -> 14-vert single polygon (no overlap double-blend)
-    assertTrue("drawCatmullTapered translucent emits single polygon with min subdivs=2", dlCmdCount(dlCatAlpha) == 1 && unpackLo32(dlWordAt(dlCatAlpha, 0)) == opPolygon() && unpackHi32(dlWordAt(dlCatAlpha, 0)) == 14)?;
+  let dlCatAlpha = drawListNew();
+  drawCatmullTapered(dlCatAlpha, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 1, 6.0, 1.0, 0x2563EB80, 0, 0.0);
+  // subdivsPerSeg=1 clamps to 2 (matching sampleCatmullRom) -> 3*2+1 = 7 pts -> 14-vert single polygon (no overlap double-blend)
+  assertTrue("drawCatmullTapered translucent emits single polygon with min subdivs=2", dlCmdCount(dlCatAlpha) == 1 && unpackLo32(dlWordAt(dlCatAlpha, 0)) == opPolygon() && unpackHi32(dlWordAt(dlCatAlpha, 0)) == 14)?;
 
-    let dlCatStroke = drawListNew();
-    drawCatmullTapered(dlCatStroke, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4, 6.0, 1.0, 0x2563EBFF, 0x1E293BFF, 1.5);
-    assertTrue("drawCatmullTapered stroked emits 26-vert OP_POLYGON", dlCmdCount(dlCatStroke) == 1 && unpackLo32(dlWordAt(dlCatStroke, 0)) == opPolygon() && unpackHi32(dlWordAt(dlCatStroke, 0)) == 26)?;
+  let dlCatStroke = drawListNew();
+  drawCatmullTapered(dlCatStroke, [vec2(0.0, 0.0), vec2(10.0, 20.0), vec2(30.0, 10.0), vec2(50.0, 30.0)], 4, 6.0, 1.0, 0x2563EBFF, 0x1E293BFF, 1.5);
+  assertTrue("drawCatmullTapered stroked emits 26-vert OP_POLYGON", dlCmdCount(dlCatStroke) == 1 && unpackLo32(dlWordAt(dlCatStroke, 0)) == opPolygon() && unpackHi32(dlWordAt(dlCatStroke, 0)) == 26)?;
 
-    // 2-point Catmull-Rom parity: matches sampleCatmullRom (2 endpoints -> 4-vert tapered polygon)
-    let dlCatTwo = drawListNew();
-    drawCatmullTapered(dlCatTwo, [vec2(0.0, 0.0), vec2(40.0, 0.0)], 6, 8.0, 2.0, 0x2563EB80, 0, 0.0);
-    assertTrue("drawCatmullTapered 2-point matches sampleCatmullRom 2 endpoints (4-vert polygon)", dlCmdCount(dlCatTwo) == 1 && unpackHi32(dlWordAt(dlCatTwo, 0)) == 4)?;
+  // 2-point Catmull-Rom parity: matches sampleCatmullRom (2 endpoints -> 4-vert tapered polygon)
+  let dlCatTwo = drawListNew();
+  drawCatmullTapered(dlCatTwo, [vec2(0.0, 0.0), vec2(40.0, 0.0)], 6, 8.0, 2.0, 0x2563EB80, 0, 0.0);
+  assertTrue("drawCatmullTapered 2-point matches sampleCatmullRom 2 endpoints (4-vert polygon)", dlCmdCount(dlCatTwo) == 1 && unpackHi32(dlWordAt(dlCatTwo, 0)) == 4)?;
 
-    // 5. Astra P1 layout regressions: fixed-width ElBox non-stretch child & fixed-height ElRow non-stretch child
-    let th = themeLight();
-    let fctx = MkUiFrameCtx {
-        ufTheme: th,
-        ufViewport: rect(0.0, 0.0, 300.0, 120.0),
-        ufPointer: vec2(0.0, 0.0),
-        ufPointerDown: false,
-        ufHoveredKey: "",
-        ufFocusedInput: "",
-        ufScrolls: mapNew(),
-    };
-    let fixedBoxLabelDl = drawListNew();
-    let fixedBoxTree: Element RootMsg = col([], [
-        box([wFixed(120.0)], textAligned(fnSans, AlignLeft, th.thInk, "Visible"))
-    ]);
-    let _ = renderUiRoot(fixedBoxTree, fctx, fixedBoxLabelDl);
-    assertTrue("fixed-width ElBox emits non-stretch child label (5 words, 1 str)", dlWordCount(fixedBoxLabelDl) == 5 && dlStrCount(fixedBoxLabelDl) == 1 && dlStrAt(fixedBoxLabelDl, 0) == "Visible")?;
+  // 5. Astra P1 layout regressions: fixed-width ElBox non-stretch child & fixed-height ElRow non-stretch child
+  let th = themeLight();
+  let fctx = MkUiFrameCtx {
+    ufTheme: th,
+    ufViewport: rect(0.0, 0.0, 300.0, 120.0),
+    ufPointer: vec2(0.0, 0.0),
+    ufPointerDown: false,
+    ufHoveredKey: "",
+    ufFocusedInput: "",
+    ufScrolls: mapNew(),
+  };
+  let fixedBoxLabelDl = drawListNew();
+  let fixedBoxTree: Element RootMsg = col([], [
+    box([wFixed(120.0)], textAligned(fnSans, AlignLeft, th.thInk, "Visible"))
+  ]);
+  let _ = renderUiRoot(fixedBoxTree, fctx, fixedBoxLabelDl);
+  assertTrue("fixed-width ElBox emits non-stretch child label (5 words, 1 str)", dlWordCount(fixedBoxLabelDl) == 5 && dlStrCount(fixedBoxLabelDl) == 1 && dlStrAt(fixedBoxLabelDl, 0) == "Visible")?;
 
-    let fixedRowTree: Element RootMsg = col([], [
-        row([hFixed(48.0), alignY(AlignMid)], [
-            button(th, "mid-btn", "Tap", Some(TopClicked))
-        ])
-    ]);
-    let fixedRowOut = renderUiRoot(fixedRowTree, fctx, drawListNew());
-    let midBtnOk = match findHitRect(fixedRowOut.urHits, "mid-btn") {
-        Some(r) -> r.rh > 10.0 && r.ry > 1.0 && r.ry + r.rh < 47.0,
-        None -> false,
-    };
-    assertTrue("fixed-height ElRow alignY(AlignMid) preserves child button height & centers it", midBtnOk)?;
+  let fixedRowTree: Element RootMsg = col([], [
+    row([hFixed(48.0), alignY(AlignMid)], [
+      button(th, "mid-btn", "Tap", Some(TopClicked))
+    ])
+  ]);
+  let fixedRowOut = renderUiRoot(fixedRowTree, fctx, drawListNew());
+  let midBtnOk = match findHitRect(fixedRowOut.urHits, "mid-btn") {
+    Some(r) -> r.rh > 10.0 && r.ry > 1.0 && r.ry + r.rh < 47.0,
+    None -> false,
+  };
+  assertTrue("fixed-height ElRow alignY(AlignMid) preserves child button height & centers it", midBtnOk)?;
 
-    // 6. renderUiRootInto + hitTestUiVec parity
-    let hits = vecNew();
-    let scrolls = vecNew();
-    let drags = vecNew();
-    let wheels = vecNew();
-    let uiTree: Element RootMsg = col([fillSpace(), pad(10.0)], [
-        button(th, "vec-btn", "ClickMe", Some(TopClicked))
-    ]);
-    let _ = renderUiRootInto(uiTree, fctx, drawListNew(), hits, scrolls, drags, wheels);
-    assertTrue("renderUiRootInto records button hitbox in Vec", vecLen(hits) == 1)?;
-    let hitVecOk = match hitTestUiVec(hits, 30.0, 24.0) {
-        Some(hb) -> hb.phKey == "vec-btn",
-        None -> false,
-    };
-    assertTrue("hitTestUiVec finds button hitbox", hitVecOk)?;
+  // 6. renderUiRootInto + hitTestUiVec parity
+  let hits = vecNew();
+  let scrolls = vecNew();
+  let drags = vecNew();
+  let wheels = vecNew();
+  let uiTree: Element RootMsg = col([fillSpace(), pad(10.0)], [
+    button(th, "vec-btn", "ClickMe", Some(TopClicked))
+  ]);
+  let _ = renderUiRootInto(uiTree, fctx, drawListNew(), hits, scrolls, drags, wheels);
+  assertTrue("renderUiRootInto records button hitbox in Vec", vecLen(hits) == 1)?;
+  let hitVecOk = match hitTestUiVec(hits, 30.0, 24.0) {
+    Some(hb) -> hb.phKey == "vec-btn",
+    None -> false,
+  };
+  assertTrue("hitTestUiVec finds button hitbox", hitVecOk)?;
 
-    printLn("  [PASS] v0.6 perf upgrades: wrapped-para parity, cached text, persistent delta strs, layout axes, drawPolygonXY/Catmull & Vec hit-test");
-    Ok(())
+  printLn("  [PASS] v0.6 perf upgrades: wrapped-para parity, cached text, persistent delta strs, layout axes, drawPolygonXY/Catmull & Vec hit-test");
+  Ok(())
 }
 
 def runParallelMeasureWorker(tid: Int): Bool = {
-    let fn = fontSans(14.0, 500);
-    let ok = cell true;
-    let it = cell 0;
-    while (@it < 400) {
-        let k = @it;
-        let sample = "并发测宽" + intToStr((k + tid * 37) % 128) + " ABCDEF";
-        let w = measureTextWidth(fn, sample);
-        let tr = truncateWithEllipsis(fn, 60.0, sample);
-        let (lc, mw) = measureWrappedParagraph(fn, 80.0, sample);
-        let (ls, lw) = wrapTextLinesWithWidth(fn, 80.0, sample);
-        if (w <= 0.0 || strLen(tr) == 0 || lc != len(ls) || absFloat(mw - lw) >= 0.0001) ok <- false else ();
-        it <- k + 1
-    };
-    @ok
+  let fn = fontSans(14.0, 500);
+  let ok = cell true;
+  let it = cell 0;
+  while (@it < 400) {
+    let k = @it;
+    let sample = "并发测宽" + intToStr((k + tid * 37) % 128) + " ABCDEF";
+    let w = measureTextWidth(fn, sample);
+    let tr = truncateWithEllipsis(fn, 60.0, sample);
+    let (lc, mw) = measureWrappedParagraph(fn, 80.0, sample);
+    let (ls, lw) = wrapTextLinesWithWidth(fn, 80.0, sample);
+    if (w <= 0.0 || strLen(tr) == 0 || lc != len(ls) || absFloat(mw - lw) >= 0.0001) ok <- false else ();
+    it <- k + 1
+  };
+  @ok
 }
 
 def testParallelTextMeasure(): Result Void String = {
-    let t1 = spawn(() -> runParallelMeasureWorker(1));
-    let t2 = spawn(() -> runParallelMeasureWorker(2));
-    let t3 = spawn(() -> runParallelMeasureWorker(3));
-    let tEl = spawn(() -> {
-        let el: Element Int = col([], [
-            textAligned(fontSans(14.0, 500), AlignLeft, 0x111111FF, "Parallel Label"),
-            paragraph(fontSans(14.0, 400), 20.0, 0x111111FF, "并发布局测量测试文本"),
-        ]);
-        let (w, h) = measureElement(el, 180.0, 100.0);
-        w > 0.0 && h > 0.0
-    });
-    let tRender = spawn(() -> {
-        let el: Element Int = col([pad(8.0)], [
-            textAligned(fontSans(14.0, 500), AlignLeft, 0x111111FF, "Offscreen Render"),
-            paragraph(fontSans(13.0, 400), 18.0, 0x222222FF, "多线程离屏 renderUiRoot 兼容性回归测试文本"),
-        ]);
-        let dl = drawListNew();
-        let fctx = MkUiFrameCtx {
-            ufTheme: themeLight(),
-            ufViewport: rect(0.0, 0.0, 240.0, 140.0),
-            ufPointer: vec2(-1.0, -1.0),
-            ufPointerDown: false,
-            ufHoveredKey: "",
-            ufFocusedInput: "",
-            ufScrolls: mapNew(),
-        };
-        let _ = renderUiRoot(el, fctx, dl);
-        (dlWordCount(dl), dlStrCount(dl))
-    });
-    let r0 = runParallelMeasureWorker(0);
-    let r1 = await(t1);
-    let r2 = await(t2);
-    let r3 = await(t3);
-    let rEl = await(tEl);
-    let (offWords, offStrs) = await(tRender);
-    assertTrue("4-thread parallel text measurement, measureElement & renderUiRoot are Send and race-free", r0 && r1 && r2 && r3 && rEl && offWords > 0 && offStrs >= 2)?;
-    printLn("  [PASS] crema.gfx & crema.ui: 4-thread parallel Send text, measureElement & renderUiRoot verification");
-    Ok(())
+  let t1 = spawn(() -> runParallelMeasureWorker(1));
+  let t2 = spawn(() -> runParallelMeasureWorker(2));
+  let t3 = spawn(() -> runParallelMeasureWorker(3));
+  let tEl = spawn(() -> {
+    let el: Element Int = col([], [
+      textAligned(fontSans(14.0, 500), AlignLeft, 0x111111FF, "Parallel Label"),
+      paragraph(fontSans(14.0, 400), 20.0, 0x111111FF, "并发布局测量测试文本"),
+    ]);
+    let (w, h) = measureElement(el, 180.0, 100.0);
+    w > 0.0 && h > 0.0
+  });
+  let tRender = spawn(() -> {
+    let el: Element Int = col([pad(8.0)], [
+      textAligned(fontSans(14.0, 500), AlignLeft, 0x111111FF, "Offscreen Render"),
+      paragraph(fontSans(13.0, 400), 18.0, 0x222222FF, "多线程离屏 renderUiRoot 兼容性回归测试文本"),
+    ]);
+    let dl = drawListNew();
+    let fctx = MkUiFrameCtx {
+      ufTheme: themeLight(),
+      ufViewport: rect(0.0, 0.0, 240.0, 140.0),
+      ufPointer: vec2(-1.0, -1.0),
+      ufPointerDown: false,
+      ufHoveredKey: "",
+      ufFocusedInput: "",
+      ufScrolls: mapNew(),
+    };
+    let _ = renderUiRoot(el, fctx, dl);
+    (dlWordCount(dl), dlStrCount(dl))
+  });
+  let r0 = runParallelMeasureWorker(0);
+  let r1 = await(t1);
+  let r2 = await(t2);
+  let r3 = await(t3);
+  let rEl = await(tEl);
+  let (offWords, offStrs) = await(tRender);
+  assertTrue("4-thread parallel text measurement, measureElement & renderUiRoot are Send and race-free", r0 && r1 && r2 && r3 && rEl && offWords > 0 && offStrs >= 2)?;
+  printLn("  [PASS] crema.gfx & crema.ui: 4-thread parallel Send text, measureElement & renderUiRoot verification");
+  Ok(())
 }
 
 def runAll(): Result Void String = {
-    printLn("Running Crema framework verification suite...");
-    testGfxLayer()?;
-    testUiLayoutAndFunctor()?;
-    testWrapRowAlignmentAndRowOverflow()?;
-    testStageLayer()?;
-    testDirtyDrivenAppRuntime()?;
-    testDefaultRealtimeAppRuntime()?;
-    testIdleTickOptInRuntime()?;
-    testPerfUpgradesAndParity()?;
-    testParallelTextMeasure()?;
-    printLn("All Crema framework unit & layout suites passed!");
-    Ok(())
+  printLn("Running Crema framework verification suite...");
+  testGfxLayer()?;
+  testUiLayoutAndFunctor()?;
+  testWrapRowAlignmentAndRowOverflow()?;
+  testStageLayer()?;
+  testDirtyDrivenAppRuntime()?;
+  testDefaultRealtimeAppRuntime()?;
+  testIdleTickOptInRuntime()?;
+  testPerfUpgradesAndParity()?;
+  testParallelTextMeasure()?;
+  printLn("All Crema framework unit & layout suites passed!");
+  Ok(())
 }
 
 def main(): Void = match runAll() {
-    Ok(_) -> (),
-    Err(msg) -> {
-        eprintLn("✗ CREMA TEST FAILED: " + msg);
-        exit(1)
-    },
+  Ok(_) -> (),
+  Err(msg) -> {
+    eprintLn("✗ CREMA TEST FAILED: " + msg);
+    exit(1)
+  },
 }
